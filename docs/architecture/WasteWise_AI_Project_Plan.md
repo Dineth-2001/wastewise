@@ -10,15 +10,6 @@ Help supermarkets, restaurants and bakeries reduce food waste and operational co
 
 Focus on supermarkets and grocery stores selling perishable products. Extend to bakeries and restaurants later. Build a decision-support platform rather than an inventory system with an isolated ML model.
 
-### Career relevance
-
--   Machine Learning: forecasting, classification, regression and anomaly detection.
--   AI: intelligent recommendations and explainable predictions.
--   Data Science: exploratory analysis, feature engineering and experimental evaluation.
--   Software Engineering: full-stack development, database design, testing and deployment.
--   MLOps: experiment tracking, model versioning and monitoring.
--   Operations Research: constrained inventory and pricing optimization.
-
 ## 2. Core features
 
   -----------------------------------------------------------------------------------------------------------------
