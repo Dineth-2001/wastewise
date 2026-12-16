@@ -4,12 +4,18 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import Settings
 
 
-def build_engine(settings: Settings) -> Engine:
+def build_engine(settings: Settings, *, migration: bool = False) -> Engine:
+    statement_timeout = (
+        settings.migration_statement_timeout_ms if migration else settings.db_statement_timeout_ms
+    )
     return create_engine(
         settings.database_url.get_secret_value(),
         pool_pre_ping=True,
-        pool_timeout=5,
-        connect_args={"connect_timeout": 3, "options": "-c statement_timeout=3000"},
+        pool_timeout=settings.db_pool_timeout_seconds,
+        connect_args={
+            "connect_timeout": settings.db_connect_timeout_seconds,
+            "options": f"-c statement_timeout={statement_timeout}",
+        },
     )
 
 

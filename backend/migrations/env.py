@@ -1,14 +1,26 @@
+import os
+
 from alembic import context
 
 from app import models  # noqa: F401
 from app.core.config import Settings
 from app.db.base import Base
 from app.db.session import build_engine
+from app.db.test_safety import DatabaseTestSettings, verify_test_connection
 
 target_metadata = Base.metadata
+test_mode = context.get_x_argument(as_dictionary=True).get("test") == "true"
+if (
+    os.environ.get("PYTEST_CURRENT_TEST")
+    and not test_mode
+    and context.config.attributes.get("test_configuration") is None
+):
+    raise RuntimeError("Alembic under Pytest requires guarded test configuration")
 
 
 def run_migrations_offline() -> None:
+    if test_mode or context.config.attributes.get("test_configuration") is not None:
+        raise RuntimeError("Test migrations require a verified online connection")
     context.configure(
         url=Settings().database_url.get_secret_value(),
         target_metadata=target_metadata,
@@ -21,7 +33,33 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    engine = build_engine(Settings())
+    supplied = context.config.attributes.get("connection")
+    test_configuration = context.config.attributes.get("test_configuration")
+    if test_mode and test_configuration is None:
+        test_configuration = DatabaseTestSettings()
+        development = Settings()
+        engine = build_engine(test_configuration.application_settings(development))
+        try:
+            with engine.begin() as connection:
+                verify_test_connection(connection, test_configuration, development)
+                context.configure(
+                    connection=connection, target_metadata=target_metadata, compare_type=True
+                )
+                with context.begin_transaction():
+                    context.run_migrations()
+        finally:
+            engine.dispose()
+        return
+    if test_configuration is not None:
+        if supplied is None:
+            raise RuntimeError("Test migrations require an explicit test connection")
+        verify_test_connection(supplied, test_configuration, Settings())
+    if supplied is not None:
+        context.configure(connection=supplied, target_metadata=target_metadata, compare_type=True)
+        with context.begin_transaction():
+            context.run_migrations()
+        return
+    engine = build_engine(Settings(), migration=True)
     try:
         with engine.connect() as connection:
             context.configure(

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     app_name: str = "WasteWise AI"
     environment: str = "development"
     database_url: SecretStr
+    db_connect_timeout_seconds: int = Field(default=3, ge=1, le=300)
+    db_pool_timeout_seconds: int = Field(default=5, ge=1, le=300)
+    db_statement_timeout_ms: int = Field(default=3000, ge=0)
+    migration_statement_timeout_ms: int = Field(default=120000, ge=1)
 
     @field_validator("database_url")
     @classmethod
