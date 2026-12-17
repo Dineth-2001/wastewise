@@ -1,0 +1,320 @@
+# WasteWise AI
+
+WasteWise AI is a supermarket food waste reduction platform planned around batch
+inventory, demand forecasting and inventory optimization.
+
+## Current status
+
+Milestone 1 initializes the backend. Milestone 1.2 hardens infrastructure and test
+isolation. There are no domain models or domain migration revisions yet.
+Authentication, inventory operations, ML, Redis, Celery and frontend work are deferred.
+The authoritative backend roadmap is
+[the updated project plan](docs/architecture/WasteWise_AI_Project_Plan_Updated.md).
+
+## Stack and structure
+
+| Technology | Reason |
+| --- | --- |
+| Python 3.12 and uv | Shared backend/ML ecosystem and reproducible dependency locking |
+| FastAPI and Pydantic v2 | Typed HTTP APIs and validated schemas |
+| Pydantic Settings | Explicit environment configuration |
+| PostgreSQL 17 | Relational integrity, transactions and concurrency controls |
+| SQLAlchemy 2.0, synchronous Psycopg 3 | Typed persistence and straightforward transactions |
+| Alembic | Reviewed, versioned schema changes |
+| Docker Compose in Ubuntu WSL | Reproducible local PostgreSQL with persistent storage |
+| Pytest, Ruff, mypy | Behavior verification, formatting, linting and strict typing |
+
+```text
+backend/
+  app/
+    main.py                # Application factory and lifespan
+    api/                   # HTTP routes and session dependency
+    core/                  # Environment settings
+    db/                    # Engine, sessions, metadata and test safety
+    schemas/               # API validation
+    services/              # Orchestration; future transaction boundaries
+    repositories/          # Queries; no independent commits
+    models/                # Future domain entities
+  migrations/              # Alembic environment and future revisions
+  scripts/                 # Idempotent test database provisioning
+  tests/unit/              # No real database required
+  tests/integration/       # Restricted PostgreSQL test database required
+  pyproject.toml, uv.lock, .python-version, alembic.ini, Dockerfile
+docs/architecture/
+docker-compose.yml
+.env.example
+```
+
+Synchronous HTTP handlers run blocking queries in FastAPI worker threads. Each
+request receives an injected session; closing it rolls back uncommitted work.
+Services will own explicit commits. Lifespan creates the engine/session factory
+and disposes the engine on shutdown. Startup does not require a healthy database.
+
+## Prerequisites
+
+- uv (validated with 0.10.2); it can provision Python 3.12.
+- Docker Engine and Docker Compose available inside **Ubuntu WSL**.
+- Git. Run commands from the repository root unless specified otherwise.
+
+Docker does not need to be installed again on Windows if it works inside WSL.
+Windows and WSL require separate Python virtual environments; never reuse a
+Windows `.venv` from Linux. The documented primary flow runs Python on Windows
+and PostgreSQL in WSL, exposed through localhost.
+
+## Environment and Python setup
+
+PowerShell:
+
+```powershell
+Copy-Item .env.example .env  # First setup only; never overwrite an existing .env
+uv sync --project backend --locked
+# Optional activation; uv run does not require activation:
+.\backend\.venv\Scripts\Activate.ps1
+```
+
+Edit root `.env`, replacing the example development password in `POSTGRES_PASSWORD`,
+`DATABASE_URL` and `DOCKER_DATABASE_URL`. URL-encode special characters in URL
+passwords. The host URL uses `localhost:5432`; the container URL uses `db:5432`.
+Keep the database, username and port consistent with `POSTGRES_*`.
+Keep existing working development credentials unchanged during hardening.
+
+Settings and test settings load the **repository root `.env`**, independently of
+the current directory. Process environment variables take precedence. Tests never
+fall back from `TEST_DATABASE_URL` to `DATABASE_URL`. Provisioning below writes
+test configuration without printing secrets. `.env` is ignored by Git and excluded
+from the Docker build context. Commit `.env.example`, never real credentials.
+
+For Python inside Ubuntu WSL, use its own uv installation and a separate environment:
+
+```bash
+cd /mnt/d/Projects/wastewise
+export UV_PROJECT_ENVIRONMENT="$HOME/.cache/wastewise-venv"
+uv sync --project backend --locked
+```
+
+Keep this variable set for subsequent WSL `uv run` commands.
+
+## Docker and PostgreSQL
+
+From PowerShell, access the existing WSL installation:
+
+```powershell
+wsl.exe -d Ubuntu -- docker version
+wsl.exe -d Ubuntu -- docker compose version
+wsl.exe -d Ubuntu -- bash -lc 'cd /mnt/d/Projects/wastewise && docker compose ps'
+```
+
+Inside Ubuntu WSL:
+
+```bash
+cd /mnt/d/Projects/wastewise
+docker compose up -d --wait db  # Needed only when the database is stopped
+docker compose ps
+docker compose port db 5432
+docker inspect --format '{{.State.Health.Status}}' wastewise-db-1
+docker inspect --format '{{json .Mounts}}' wastewise-db-1
+docker volume inspect wastewise_postgres_data
+docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+Container/volume names assume the default project name `wastewise`; use
+`docker compose ps` and inspect its container ID if your project name differs.
+The named PostgreSQL volume mounts at `/var/lib/postgresql/data` and survives
+container restarts. Ports bind only to `127.0.0.1`. **Never run `down -v`, volume
+prune or delete a volume to resolve a connection problem.** PostgreSQL initialization
+variables do not change credentials in an already initialized volume.
+
+If an agent cannot execute WSL, run the exact commands above manually. An access
+denial in its execution environment does not establish that Docker is misconfigured.
+
+## Provision the isolated test database
+
+From `backend/` in PowerShell (or WSL with its separate Python environment):
+
+```powershell
+uv run --locked python -m scripts.provision_test_database --write-env
+```
+
+The script uses the existing development admin connection to create database
+`wastewise_test`, owned by login role `wastewise_test`. It generates a random
+password on first provisioning and saves the URL, approved name and role to the
+ignored root `.env`. Repeating the command reuses that password and preserves all
+existing test data. For externally supplied credentials, set `TEST_DATABASE_PASSWORD`
+securely in the process environment before provisioning. Do not put it in shell
+history. Do not run provisioning while test jobs are active.
+
+The test role has no superuser, database/role creation, replication, bypass-RLS or
+role-membership privileges. It can create/alter/drop objects only within its test
+database. The script refuses unexpected existing ownership or elevated test roles;
+it never drops databases or changes database owners.
+
+PostgreSQL has no per-role DENY privilege. To prevent test access inherited through
+`PUBLIC`, provisioning revokes `PUBLIC CONNECT` on the development database and
+revokes `PUBLIC` privileges on the test database and its public schema. Development
+ownership and explicit grants remain unchanged; other development users relying
+on `PUBLIC CONNECT` need an explicit administrator-reviewed CONNECT grant. The
+script verifies the test role has no effective development CONNECT privilege.
+It refuses existing test-role sessions outside the test database rather than
+terminating sessions.
+
+The generated configuration is equivalent to:
+
+```dotenv
+TEST_DATABASE_URL=postgresql+psycopg://wastewise_test:URL_ENCODED_TEST_PASSWORD@localhost:5432/wastewise_test
+TEST_DATABASE_NAME=wastewise_test
+TEST_DATABASE_ROLE=wastewise_test
+```
+
+Both shells can simply use root `.env`. To override it explicitly for a CI session:
+
+```powershell
+$env:TEST_DATABASE_NAME = 'wastewise_test'
+$env:TEST_DATABASE_ROLE = 'wastewise_test'
+# Supply TEST_DATABASE_URL through your CI secret/environment configuration.
+# A local masked prompt avoids recording the URL in shell history:
+$env:TEST_DATABASE_URL = [System.Net.NetworkCredential]::new('', (Read-Host 'Test URL' -AsSecureString)).Password
+```
+
+```bash
+export TEST_DATABASE_NAME=wastewise_test
+export TEST_DATABASE_ROLE=wastewise_test
+read -rs -p 'Test URL: ' TEST_DATABASE_URL; printf '\n'
+export TEST_DATABASE_URL
+```
+
+Do not export the development URL as the test URL. Missing/invalid integration
+configuration causes a visible **test error**, not a silent skip. Unit-only runs
+do not require test database configuration.
+
+## Run FastAPI
+
+From `backend/`:
+
+```powershell
+uv run --locked uvicorn app.main:create_app --factory --reload
+```
+
+- Swagger UI: <http://localhost:8000/docs>
+- OpenAPI: <http://localhost:8000/openapi.json>
+- `GET /health/live`: `200 {"status":"alive"}`; no database query.
+- `GET /health/ready`: `200 {"status":"ready"}` after `SELECT 1`, or
+  `503 {"detail":"Database unavailable"}`. This checks connectivity, not schema version.
+
+Alternatively, inside WSL at the root:
+
+```bash
+docker compose up -d --build api
+docker compose exec api /app/.venv/bin/alembic current
+```
+
+Use either the host API or container API on port 8000. Apply migrations explicitly
+before serving traffic; startup never creates tables automatically.
+
+## Alembic and timeouts
+
+From `backend/`, the following ordinary commands target **development**:
+
+```powershell
+uv run --locked alembic current
+uv run --locked alembic heads
+uv run --locked alembic history
+uv run --locked alembic upgrade head --sql
+# Apply reviewed migrations only:
+uv run --locked alembic upgrade head
+```
+
+No domain revisions exist yet. Empty `heads`/`history`/`current` is expected before
+Milestone 2. Add future model imports in `app/models/__init__.py`; generate changes
+using `alembic revision --autogenerate -m "description"` and review the result.
+Never use `create_all()` or edit applied revisions.
+
+The explicit guarded test CLI uses **only test configuration**:
+
+```powershell
+uv run --locked alembic -x test=true current
+uv run --locked alembic -x test=true upgrade head
+```
+
+Test migrations require online identity checks; test offline mode is rejected.
+Integration fixtures and Alembic both verify actual database, login/current role,
+database ownership, role privileges and absence of development CONNECT access
+before migrations. All tests marked `integration` automatically require the guarded
+engine fixture. Alembic also rejects unguarded invocation under Pytest, including
+subprocesses inheriting its test context. Future destructive test cleanup must call
+`verify_test_connection` immediately before operating. Existing tests only use
+transactional temporary tables; they never clean application tables.
+
+| Environment setting | Default | Purpose |
+| --- | --- | --- |
+| `DB_CONNECT_TIMEOUT_SECONDS` | 3 | Fail quickly on unavailable local PostgreSQL |
+| `DB_POOL_TIMEOUT_SECONDS` | 5 | Bound connection-pool wait |
+| `DB_STATEMENT_TIMEOUT_MS` | 3000 | Bound normal application queries; 0 disables it |
+| `MIGRATION_STATEMENT_TIMEOUT_MS` | 120000 | Allow development DDL without unlimited hangs |
+| `TEST_STATEMENT_TIMEOUT_MS` | 30000 | Allow test queries/DDL independently of application timeout |
+
+All values are validated. These are individual limits, not an HTTP deadline.
+Guarded test migrations use the test timeout. Increase it explicitly for slower
+migration checks. Compose forwards application/migration timeouts to the API.
+
+## Testing and quality checks
+
+From `backend/`:
+
+```powershell
+uv run --locked pytest -m 'not integration'
+uv run --locked pytest -m integration
+uv run --locked pytest
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked mypy
+```
+
+Run `uv lock --check --project backend` from the root to verify lock consistency.
+Unit tests cover health behavior, cleanup and unsafe test configuration/identity
+rejection. Integration tests verify real readiness, guarded Alembic connectivity,
+transactional test DDL/DML and denied development login. No SQLite substitution is used.
+
+## Roles and database safety
+
+| Responsibility | Proposed role | Permissions |
+| --- | --- | --- |
+| Administration | Existing PostgreSQL admin | Provision roles/databases and grant privileges; keep out of runtime after transition |
+| Development migrations | Future `wastewise_migrator` | Own application schema/objects; DDL in development database |
+| Application runtime | Future `wastewise_app` | CONNECT, schema USAGE, required table DML/sequence access; no DDL or ownership |
+| Automated tests | `wastewise_test` | Own test database only; no development CONNECT |
+
+The existing development URL still uses its original superuser credentials and
+ownership. Migrating runtime and schema roles is a separate approved change.
+Separate runtime/migration roles are not a prerequisite for local Milestone 2,
+but are recommended before deployment or shared environments; they prevent an
+application compromise from obtaining DDL/admin privileges. New runtime roles
+must receive explicit CONNECT grants after removal of PUBLIC access. Do not grant
+the test role membership in any development/admin role.
+
+Use the test database for future migration upgrade/downgrade/re-upgrade tests.
+Do not downgrade development or run automated cleanup there. Database ownership
+and grants protect data in addition to URL guards; arbitrary administrator SQL
+can still bypass application safeguards. Never log full connection URLs/passwords.
+
+## Troubleshooting
+
+- **Docker missing in PowerShell:** use `wsl.exe -d Ubuntu -- ...`; verify Docker
+  inside WSL before considering any installation/configuration change.
+- **Connection refused:** check WSL container health, published port, localhost
+  forwarding and whether your URL uses the host or container hostname.
+- **Authentication failure:** check ignored `.env`, URL encoding and process
+  overrides. Existing volumes retain their original credentials.
+- **Test configuration error:** provision first; verify all three `TEST_DATABASE_*`
+  settings. A value exported earlier overrides `.env`; remove stale overrides.
+- **Isolation guard rejects a connection:** inspect actual database/role grants
+  as administrator; never disable the guard or reuse development credentials.
+- **Provisioning refuses existing privileges/ownership:** review the existing
+  role/database manually. The script intentionally refuses automatic ownership
+  changes and does not remove existing data.
+- **Statement timeout:** choose the relevant application, migration or test
+  timeout rather than disabling limits globally.
+- **Windows/WSL Python mismatch:** use separate environments as described above.
+- **Git dubious ownership:** verify repository ownership and use a scoped
+  `git -c safe.directory=D:/Projects/wastewise status`; do not trust every path.
+- **HTTPX deprecation warning:** current upstream Starlette emits a warning for
+  its HTTPX test client. Tests still run; no extra dependency was added for it.
