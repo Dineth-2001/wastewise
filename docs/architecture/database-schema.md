@@ -1,0 +1,127 @@
+# Implemented database schema
+
+Milestone 2 implements eight PostgreSQL tables in Alembic revision `0001`.
+The project plan describes future purchasing, inventory, sales, waste and
+analytics tables. Those tables and the authorization policy are planned separately.
+
+All columns are required unless marked nullable. All IDs and foreign-key
+columns are PostgreSQL `UUID`. Single-column `id` primary keys default to
+`gen_random_uuid()`. All eight tables have `created_at` and `updated_at` as
+`TIMESTAMPTZ NOT NULL DEFAULT now()`. SQLAlchemy supplies `updated_at` on its
+generated updates. Direct SQL and bulk data operations must maintain it explicitly
+where necessary. There are no database triggers. Every `is_active` defaults to
+`true`. The ORM maps numeric values to Python `Decimal`.
+
+| Table | Columns other than timestamps | Primary key | Unique constraints |
+| --- | --- | --- | --- |
+| `organizations` | `id UUID`, `name VARCHAR(200)`, `business_type VARCHAR(50)`, `currency_code CHAR(3)`, `is_active BOOLEAN` | `id` | — |
+| `stores` | `id UUID`, `organization_id UUID`, `name VARCHAR(200)`, `code VARCHAR(30)`, nullable `address TEXT`, `timezone VARCHAR(100)`, `is_active BOOLEAN` | `id` | `(organization_id, code)`, `(organization_id, id)` |
+| `users` | `id UUID`, `full_name VARCHAR(200)`, `email VARCHAR(255)`, `password_hash VARCHAR(255)`, `is_active BOOLEAN` | `id` | `email` |
+| `organization_memberships` | `organization_id UUID`, `user_id UUID`, `role VARCHAR(30)` | `(organization_id, user_id)` | — |
+| `store_memberships` | `store_id UUID`, `user_id UUID`, `organization_id UUID`, `role VARCHAR(30)` | `(store_id, user_id)` | — |
+| `categories` | `id UUID`, `organization_id UUID`, `name VARCHAR(150)`, nullable `description TEXT`, `is_active BOOLEAN` | `id` | `(organization_id, name)`, `(organization_id, id)` |
+| `products` | `id UUID`, `organization_id UUID`, `category_id UUID`, `sku VARCHAR(50)`, nullable `barcode VARCHAR(64)`, `name VARCHAR(200)`, nullable `description TEXT`, `unit_of_measure VARCHAR(30)`, `is_perishable BOOLEAN`, nullable `default_shelf_life_days INTEGER`, `is_active BOOLEAN` | `id` | `(organization_id, sku)`, `(organization_id, id)` |
+| `store_products` | `id UUID`, `store_id UUID`, `product_id UUID`, `organization_id UUID`, `selling_price NUMERIC(14,4)`, `reorder_point NUMERIC(14,3)`, `safety_stock NUMERIC(14,3)`, nullable `max_stock NUMERIC(14,3)`, `is_active BOOLEAN` | `id` | `(store_id, product_id)` |
+
+## Relationships
+
+Each foreign key uses `ON DELETE RESTRICT` and `ON UPDATE RESTRICT`.
+The additional organization IDs on store memberships and listings let PostgreSQL
+enforce tenant consistency even when a writer uses direct SQL. Composite unique
+keys on stores, categories and products support these references.
+
+| Child | Foreign key columns | Parent key |
+| --- | --- | --- |
+| `stores`, `categories`, `products`, `organization_memberships` | `organization_id` | `organizations(id)` |
+| `organization_memberships` | `user_id` | `users(id)` |
+| `products` | `(organization_id, category_id)` | `categories(organization_id, id)` |
+| `store_memberships`, `store_products` | `(organization_id, store_id)` | `stores(organization_id, id)` |
+| `store_memberships` | `(organization_id, user_id)` | `organization_memberships(organization_id, user_id)` |
+| `store_products` | `(organization_id, product_id)` | `products(organization_id, id)` |
+
+Every child references exactly one parent per foreign key. Each parent may
+have zero or more children. The diagram shows the actual foreign key edges.
+
+```mermaid
+erDiagram
+    organizations ||--o{ stores : owns
+    organizations ||--o{ categories : defines
+    organizations ||--o{ products : owns
+    organizations ||--o{ organization_memberships : grants
+    users ||--o{ organization_memberships : holds
+    categories ||--o{ products : groups
+    stores ||--o{ store_memberships : grants
+    organization_memberships ||--o{ store_memberships : permits
+    stores ||--o{ store_products : lists
+    products ||--o{ store_products : listed_as
+```
+
+## Checks and normalization
+
+Constraint names use the prefix `ck_<table>_`. The table lists their suffixes.
+
+| Table | Named checks and rules |
+| --- | --- |
+| `organizations` | `name_nonblank` rejects blank names. `business_type` allows `supermarket`, `grocery_store`, `bakery`, `restaurant`, or `other`. `currency_code` requires three uppercase ASCII letters. |
+| `stores` | `name_nonblank` and `timezone_nonblank` reject blank values. `code_canonical` requires a nonempty, trimmed uppercase code. |
+| `users` | `full_name_nonblank` and `password_hash_nonblank` reject blank values. `email_canonical` requires `lower(btrim(email))`, a nonempty address and no whitespace. The canonical address is globally unique. |
+| `organization_memberships` | `role` allows `organization_admin`, `member`, or `analyst`. `member` establishes membership without organization-wide operational permissions. |
+| `store_memberships` | `role` allows `store_manager`, `inventory_staff`, or `analyst`. A user needs membership in the store's organization. |
+| `categories` | `name_nonblank` rejects blank names. Names are unique per organization with exact matching. |
+| `products` | `name_nonblank` rejects blank names. `sku_canonical` requires a nonempty, trimmed uppercase SKU. `unit_of_measure` allows `each`, `kg`, `g`, `l`, `ml`, `pack`, or `box`. `positive_shelf_life` requires positive days when a default is supplied. |
+| `store_products` | `selling_price`, `reorder_point`, `safety_stock` and `max_stock` require finite, nonnegative values when present. `max_stock_thresholds` requires the maximum, when set, to be at least both other thresholds. |
+
+Future API writers must trim and uppercase store codes and SKUs and trim and
+lowercase email before storing it. The database rejects noncanonical inputs.
+Full email syntax, IANA time zone names and ISO currency membership require
+validation beyond these checks. The four numeric checks exclude NaN and
+infinities, with PostgreSQL's fixed precision also rejecting infinities.
+
+Each product defines one canonical inventory unit. Future inventory, purchase,
+sale and waste quantities must use that unit or explicitly convert to it.
+Packaging conversion and whole-unit enforcement belong to those workflows.
+Prices are per canonical unit in the organization's currency.
+
+- `reorder_point` is the stock level at which replenishment should be considered.
+- `safety_stock` is the reserve for uncertainty in demand or supply.
+- `max_stock` is an optional upper stocking target.
+
+The relationship between reorder point and safety stock, and other optimization
+rules, will be decided with the inventory policies.
+
+## Indexes
+
+Primary and unique keys create their own B-tree indexes. Additional B-tree indexes
+cover these referencing sides and lookups.
+
+| Index | Columns | Purpose |
+| --- | --- | --- |
+| `ix_organization_memberships_user_id` | `user_id` | Find a user's organizations and check user references |
+| `ix_store_memberships_organization_user` | `organization_id, user_id` | Find and check store memberships for an organization membership |
+| `ix_store_memberships_user_id` | `user_id` | Find a user's stores across organizations |
+| `ix_products_organization_category` | `organization_id, category_id` | Category lookups and FK checks |
+| `ix_store_products_organization_product` | `organization_id, product_id` | Find an organization's listings for a product and check its FK |
+
+The store membership PK and listing unique index both lead with `store_id`.
+Because store IDs are globally unique, queries and FK checks for a specific store
+can use those indexes and filter on the organization ID. Organization-level
+store queries can start from `stores`, which has organization-leading indexes.
+Separate `(organization_id, store_id)` indexes on memberships and listings would
+duplicate these access paths for the current workload.
+
+## Deactivation and access
+
+Retire master data by setting `is_active=false`. This preserves keys, historical
+references and uniqueness. Deactivation leaves child rows and flags in place.
+Future services must check relevant active flags and scope queries to the user's
+organization and store permissions. Composite FKs enforce relationship integrity
+independently of authorization.
+
+Memberships represent current grants. Revoke any dependent store memberships
+before removing the organization membership. Historical role auditing and the
+permission matrix are future work. Future transaction tables must add restrictive
+references where needed. An unreferenced master row can still be deleted via SQL.
+
+The initial migration downgrade removes the eight tables. The guarded integration
+test checks they are empty under a lock and verifies the round trip in a
+transaction against `wastewise_test`.

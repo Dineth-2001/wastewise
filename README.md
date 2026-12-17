@@ -6,7 +6,8 @@ inventory, demand forecasting and inventory optimization.
 ## Current status
 
 Milestone 1 initializes the backend. Milestone 1.2 hardens infrastructure and test
-isolation. There are no domain models or domain migration revisions yet.
+isolation. Milestone 2 adds the eight foundation tables in Alembic revision `0001`.
+See the [implemented database schema](docs/architecture/database-schema.md).
 Authentication, inventory operations, ML, Redis, Celery and frontend work are deferred.
 The authoritative backend roadmap is
 [the updated project plan](docs/architecture/WasteWise_AI_Project_Plan_Updated.md).
@@ -223,8 +224,8 @@ uv run --locked alembic upgrade head --sql
 uv run --locked alembic upgrade head
 ```
 
-No domain revisions exist yet. Empty `heads`/`history`/`current` is expected before
-Milestone 2. Add future model imports in `app/models/__init__.py`; generate changes
+Revision `0001` creates the eight foundation tables. After upgrading, `current`
+should report `0001 (head)`. Add future model imports in `app/models/__init__.py`; generate changes
 using `alembic revision --autogenerate -m "description"` and review the result.
 Never use `create_all()` or edit applied revisions.
 
@@ -241,8 +242,9 @@ database ownership, role privileges and absence of development CONNECT access
 before migrations. All tests marked `integration` automatically require the guarded
 engine fixture. Alembic also rejects unguarded invocation under Pytest, including
 subprocesses inheriting its test context. Future destructive test cleanup must call
-`verify_test_connection` immediately before operating. Existing tests only use
-transactional temporary tables; they never clean application tables.
+`verify_test_connection` immediately before operating. Foundation tests roll back
+their data, and the migration round trip checks that the test tables are empty
+before downgrading inside a transaction.
 
 | Environment setting | Default | Purpose |
 | --- | --- | --- |
@@ -272,7 +274,8 @@ uv run --locked mypy
 Run `uv lock --check --project backend` from the root to verify lock consistency.
 Unit tests cover health behavior, cleanup and unsafe test configuration/identity
 rejection. Integration tests verify real readiness, guarded Alembic connectivity,
-transactional test DDL/DML and denied development login. No SQLite substitution is used.
+transactional test DDL/DML and denied development login. They also verify model
+constraints, tenant consistency and the initial migration round trip.
 
 ## Roles and database safety
 

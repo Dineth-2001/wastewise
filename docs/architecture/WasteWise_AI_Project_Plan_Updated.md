@@ -286,6 +286,14 @@ Use a normalized PostgreSQL operational database with batch-level inventory, mul
 
 ### 7.2 Core schema (18 tables)
 
+The first eight tables are implemented. The [database schema reference](database-schema.md)
+is authoritative for their exact columns, constraints and indexes. Milestone 2 adds
+organization keys to store memberships and store listings, with composite references
+for tenant integrity. Categories support deactivation. Categories and both membership
+tables track updates. Store codes and SKUs are trimmed uppercase identifiers.
+Business types, units and membership roles use named checks. The remaining ten
+tables below are planned.
+
 Notation: PK = primary key, FK = foreign key, UQ = unique. All `id` and FK columns are UUID unless specified. `created_at` and `updated_at` are TIMESTAMPTZ. Money and quantity fields use the numeric types above.
 
 | Table | Columns | Key rules |
@@ -293,11 +301,11 @@ Notation: PK = primary key, FK = foreign key, UQ = unique. All `id` and FK colum
 | organizations | id PK, name, business_type, currency_code CHAR(3), is_active, created_at, updated_at | One currency per organization initially |
 | stores | id PK, organization_id FK, name, code, address (optional), timezone, is_active, created_at, updated_at | UQ(organization_id, code) |
 | users | id PK, full_name, email, password_hash, is_active, created_at, updated_at | Unique normalized email |
-| organization_memberships | organization_id FK, user_id FK, role, created_at | Composite PK(organization_id, user_id) |
-| store_memberships | store_id FK, user_id FK, role, created_at | Composite PK(store_id, user_id); require organization membership |
-| categories | id PK, organization_id FK, name, description (optional), created_at | UQ(organization_id, name) |
+| organization_memberships | organization_id FK, user_id FK, role, created_at, updated_at | Composite PK(organization_id, user_id) |
+| store_memberships | store_id, user_id, organization_id, role, created_at, updated_at | Composite PK(store_id, user_id); composite FKs to the store and the organization membership |
+| categories | id PK, organization_id FK, name, description (optional), is_active, created_at, updated_at | UQ(organization_id, name) |
 | products | id PK, organization_id FK, category_id FK, sku, barcode (optional), name, description (optional), unit_of_measure, is_perishable, default_shelf_life_days (optional), is_active, created_at, updated_at | UQ(organization_id, sku); category must belong to same tenant |
-| store_products | id PK, store_id FK, product_id FK, selling_price, reorder_point, safety_stock, max_stock (optional), is_active, created_at, updated_at | UQ(store_id, product_id); same tenant; nonnegative prices and thresholds |
+| store_products | id PK, store_id, product_id, organization_id, selling_price, reorder_point, safety_stock, max_stock (optional), is_active, created_at, updated_at | UQ(store_id, product_id); composite FKs enforce the same tenant; finite nonnegative prices and thresholds |
 | suppliers | id PK, organization_id FK, name, email (optional), phone (optional), address (optional), is_active, created_at | Tenant scoped |
 | supplier_products | id PK, supplier_id FK, product_id FK, unit_cost, lead_time_days INTEGER, minimum_order_quantity, order_multiple, updated_at | UQ(supplier_id, product_id); same tenant; positive order multiple |
 | purchase_orders | id PK, store_id FK, supplier_id FK, created_by FK users, order_number, status, ordered_at (optional), expected_delivery_date (optional), created_at | UQ(store_id, order_number); supplier must belong to tenant |
@@ -309,7 +317,7 @@ Notation: PK = primary key, FK = foreign key, UQ = unique. All `id` and FK colum
 | sale_allocations | id PK, sale_item_id FK, batch_id FK, quantity | Positive quantity; matching store/product; sum equals sale item quantity |
 | waste_records | id PK, batch_id FK, quantity, reason, notes (optional), recorded_by (optional FK users), wasted_at, created_at | Positive quantity; immutable historical record |
 
-Text lengths should be explicitly defined in ORM models (e.g. names 150–200, SKU 50, email 255, codes 30–100; free-form notes TEXT). Statuses and roles must be constrained. Purchase order statuses: draft, ordered, partially_received, received, cancelled. Batch statuses: available, quarantined, closed. Waste reasons: expired, damaged, spoiled, quality_issue, other. Roles: organization_admin, store_manager, inventory_staff, analyst. Define a permission matrix before implementing authorization.
+Text lengths should be explicitly defined in ORM models (e.g. names 150–200, SKU 50, email 255, codes 30–100; free-form notes TEXT). Statuses and roles must be constrained. Purchase order statuses: draft, ordered, partially_received, received, cancelled. Batch statuses: available, quarantined, closed. Waste reasons: expired, damaged, spoiled, quality_issue, other. Organization roles are `organization_admin`, `member` and `analyst`. Store roles are `store_manager`, `inventory_staff` and `analyst`. Define a permission matrix before implementing authorization.
 
 ### 7.3 Relationships
 
@@ -321,7 +329,7 @@ erDiagram
     ORGANIZATIONS ||--o{ SUPPLIERS : contracts
     ORGANIZATIONS ||--o{ ORGANIZATION_MEMBERSHIPS : grants
     USERS ||--o{ ORGANIZATION_MEMBERSHIPS : joins
-    USERS ||--o{ STORE_MEMBERSHIPS : joins
+    ORGANIZATION_MEMBERSHIPS ||--o{ STORE_MEMBERSHIPS : permits
     STORES ||--o{ STORE_MEMBERSHIPS : grants
     CATEGORIES ||--o{ PRODUCTS : groups
     STORES ||--o{ STORE_PRODUCTS : stocks
@@ -366,7 +374,7 @@ The diagram is conceptual; actor foreign keys and tenant consistency keys are om
 | recommendation_outcomes | recommendation_id, observed_waste, observed_revenue, evaluation_window, evaluated_at |
 | alerts | store_id, batch_id (optional), severity, message, status, created_at |
 
-These are logical designs, not executable DDL. Add the supporting authentication and idempotency tables when implementing those features. Finalize ML schemas after dataset exploration. Keep simulation runs isolated from operational stock, with run identifiers, policy, seed and provenance. Do not invent transaction-level records when importing M5 daily sales. Missing stockout or promotion information must remain unknown rather than being treated as zero or false.
+These supporting tables are logical designs. Add the authentication and idempotency tables when implementing those features. Finalize ML schemas after dataset exploration. Keep simulation runs isolated from operational stock, with run identifiers, policy, seed and provenance. Do not invent transaction-level records when importing M5 daily sales. Missing stockout or promotion information must remain unknown rather than being treated as zero or false.
 
 ### 7.5 Constraints and indexes
 
@@ -759,9 +767,9 @@ Document ADRs with context, alternatives, decision, rationale and consequences:
 ## 19. Revision assumptions and open decisions
 
 - Multi-organization support, UUIDs, decimal quantities, synchronous SQLAlchemy, local Docker and JWT authentication are proposed defaults, not confirmed business requirements.
-- The 18 core tables and supporting tables are logical designs, not tested SQL migrations. Exact composite keys, permissions, indexes and migration order require implementation review.
+- The first eight core tables have an implemented schema. The remaining core and supporting tables still need migration design and validation.
 - Define expiry-label semantics, local sale cutoff, storage-capacity units, product unit conversion and stock adjustment policies before optimization or live use.
 - Decide refresh-session transport, CSRF protections where applicable, onboarding and permission matrix before exposing authentication publicly.
 - FEFO is an allocation policy; actual batch-level sales may require explicit scanned batch identifiers in a real pilot.
 - M5 lacks complete expiry and waste observations. Dataset availability and library compatibility have not been independently verified in this revision.
-- Backend-first sequencing does not remove the need for early dataset validation before finalizing ML schemas. No implementation or tests have been performed by this document revision.
+- Backend-first sequencing does not remove the need for early dataset validation before finalizing ML schemas.
