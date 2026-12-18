@@ -1,0 +1,69 @@
+# Development environment
+
+The [README](../../README.md) is the authoritative setup runbook. This document
+explains the environment boundaries and the safeguards behind those commands.
+
+## Host and container boundaries
+
+The primary setup uses Python 3.12 on Windows and Compose inside Ubuntu WSL.
+Python can run in WSL with its own environment. Windows and Linux virtual
+environments are platform-specific. uv uses `backend/pyproject.toml`,
+`backend/.python-version` and `backend/uv.lock` to reproduce the dependency set.
+[Environment and Python setup](../../README.md#environment-and-python-setup)
+
+Compose runs PostgreSQL 17 with a health check and publishes its port on loopback.
+The `postgres_data` named volume mounts at `/var/lib/postgresql/data`. It holds
+both local databases and persists across container replacement. Keep it when
+troubleshooting. The optional API service reaches PostgreSQL via `db` on the
+Compose network, and receives environment configuration from Compose. Its image
+build remains unverified. [Docker and PostgreSQL](../../README.md#docker-and-postgresql)
+
+## Configuration and secrets
+
+Pydantic Settings reads the root `.env` and gives process environment variables
+precedence. Host runs use `DATABASE_URL`. Compose sets the API's
+`DATABASE_URL` from `DOCKER_DATABASE_URL`. PostgreSQL initialization uses
+`POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`. Existing volume
+credentials are independent of later edits to those initialization values.
+Keep real credentials in the ignored environment file or process environment.
+Store placeholder values in `.env.example`. The settings type masks database
+URLs in representations, and application and tooling output should omit them.
+
+## Test database and migrations
+
+The provisioning script creates or reuses `wastewise_test` and its restricted
+owner role. It revokes inherited public CONNECT access to development, restricts
+public access to the test database and schema, and checks effective development
+CONNECT privilege. It refuses unexpected test ownership or elevated roles.
+The development connection still uses the local superuser. Separate runtime and
+migration roles are proposed before shared or production use, with no credential
+or ownership change approved here. [Provisioning](../../README.md#provision-the-isolated-test-database)
+
+Pytest's integration fixture requires the explicit test URL, database name and role.
+It rejects an unsafe connection or missing configuration. The URL is checked before
+connection, and the live guard checks the database, login, current role, ownership,
+elevated privileges, role membership and effective development CONNECT access.
+Foundation data tests roll back fixture data. The migration test confirms
+emptiness under locks before downgrading within a test transaction.
+
+Alembic imports the shared model metadata and applies reviewed, versioned
+revisions through explicit commands. Ordinary CLI commands use development
+settings. Test execution requires `-x test=true` or a supplied connection and test
+configuration. The guard verifies the live connection before changes, rejects
+offline test mode and rejects unguarded Alembic execution under Pytest.
+Validate upgrade, downgrade and re-upgrade in the isolated database before
+applying a reviewed revision to development. [Alembic commands](../../README.md#alembic-and-timeouts)
+
+## Timeouts and verification
+
+| Setting | Default | Scope |
+| --- | --- | --- |
+| `DB_CONNECT_TIMEOUT_SECONDS` | 3 s | Psycopg connection attempt |
+| `DB_POOL_TIMEOUT_SECONDS` | 5 s | Connection pool wait |
+| `DB_STATEMENT_TIMEOUT_MS` | 3,000 ms | Runtime statement, with zero disabling the limit |
+| `MIGRATION_STATEMENT_TIMEOUT_MS` | 120,000 ms | Development migration statement |
+| `TEST_STATEMENT_TIMEOUT_MS` | 30,000 ms | Integration tests and guarded test migrations |
+
+These are separate limits rather than a request-wide deadline. Pytest provides
+unit and real PostgreSQL integration checks. Ruff covers lint and formatting,
+and mypy uses strict checking. [Testing and quality commands](../../README.md#testing-and-quality-checks)

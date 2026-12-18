@@ -1,0 +1,30 @@
+# Architecture decision records
+
+Accepted records document decisions already reflected in the implementation.
+Rationale is reconstructed from the project plan and code where there is no
+contemporaneous decision record.
+
+| ADR | Decision | Status |
+| --- | --- | --- |
+| [ADR-001](001-fastapi.md) | Use FastAPI for the HTTP API | Accepted and implemented |
+| [ADR-002](002-postgresql.md) | Use PostgreSQL for operational persistence | Accepted and implemented |
+| [ADR-003](003-modular-monolith.md) | Keep a layered modular monolith | Accepted and implemented |
+| [ADR-008](008-multi-tenant-relational-design.md) | Model organizations and stores in a shared relational schema | Accepted and implemented |
+| [ADR-010](010-synchronous-sqlalchemy.md) | Use synchronous SQLAlchemy and Psycopg | Accepted and implemented |
+| [ADR-011](011-docker-local-development.md) | Use Docker Compose for local PostgreSQL | Accepted and implemented |
+| [ADR-012](012-postgresql-test-isolation.md) | Isolate PostgreSQL integration tests | Accepted and implemented |
+| [ADR-013](013-composite-foreign-keys.md) | Enforce tenant consistency with composite foreign keys | Accepted and implemented |
+| [ADR-014](014-decimal-values.md) | Use decimal values for money and quantities | Accepted and implemented |
+| [ADR-015](015-alembic-migrations.md) | Use Alembic for schema changes | Accepted and implemented |
+| [ADR-016](016-soft-deactivation.md) | Deactivate master data and restrict referenced deletion | Accepted and implemented |
+
+The plan already assigned these identifiers to future decision records. Their
+subjects remain on the roadmap and this index does not record approval for them.
+
+| Reserved ID | Subject |
+| --- | --- |
+| ADR-004 | Batch-level inventory |
+| ADR-005 | Ledger and cached balance consistency |
+| ADR-006 | FEFO allocation |
+| ADR-007 | Pessimistic locking |
+| ADR-009 | Operational vs ML data separation |

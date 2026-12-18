@@ -1,0 +1,83 @@
+# System architecture
+
+WasteWise AI is a modular monolith for supermarket inventory and food waste reduction.
+The current backend establishes the organization, store, membership and catalog data
+model. The roadmap adds batch operations, forecasting and decision support in stages.
+[Updated project plan](WasteWise_AI_Project_Plan_Updated.md)
+
+## Implemented system
+
+FastAPI exposes unversioned liveness and database readiness endpoints plus framework
+documentation. PostgreSQL holds eight foundation tables under Alembic revision
+`0001`. Requests and business modules share one backend process boundary, and
+SQLAlchemy uses synchronous Psycopg connections. Alembic applies schema changes as
+a separate command. [Backend architecture](backend-architecture.md) ·
+[Implemented schema](database-schema.md)
+
+```mermaid
+flowchart LR
+    Client["HTTP caller"] -->|"GET health or API docs"| API["FastAPI application"]
+    API -->|"Readiness SELECT 1 via SQLAlchemy and Psycopg"| DB[("PostgreSQL 17")]
+    Migration["Alembic command"] -->|"Versioned schema changes"| DB
+```
+
+The application owns the HTTP boundary. PostgreSQL enforces relational constraints,
+including consistency within an organization. Those constraints do not authorize a
+caller. Authentication and organization/store access policies are future application
+responsibilities. There are currently no operational CRUD, inventory, sales or
+waste endpoints.
+
+## Local development
+
+The primary workflow runs Python on Windows and Docker Compose in Ubuntu WSL.
+The PostgreSQL port is published on loopback. Development and automated tests use
+separate databases and roles in the same PostgreSQL container. A named volume
+persists both databases. Compose also defines an optional API container that uses
+the internal `db` service name. Its image build has not been verified.
+[Development environment](development-environment.md)
+
+```mermaid
+flowchart LR
+    Host["Host FastAPI and development Alembic"] -->|"Loopback SQL"| Dev[("wastewise")]
+    Tests["Host Pytest and guarded Alembic"] -->|"Loopback SQL with restricted role"| Test[("wastewise_test")]
+    subgraph WSL["Ubuntu WSL and Docker Compose"]
+        subgraph PG["PostgreSQL container"]
+            Dev
+            Test
+        end
+        PG --- Volume[("postgres_data volume")]
+        Optional["Optional API container, build unverified"] -.->|"SQL via db service"| Dev
+    end
+```
+
+## Target system and production proposal
+
+| Status | Components |
+| --- | --- |
+| Implemented foundation | FastAPI, synchronous persistence, PostgreSQL and Alembic |
+| Planned application capabilities | Organization/store authorization, batch inventory, procurement, sales, waste, analytics and a React dashboard |
+| Planned analytical work | Retail demand forecasting, inventory simulation, waste prediction, optimization and evaluation against baselines |
+| Conditional proposals | Redis and Celery for scheduling when required, MLflow and artifact storage for model lifecycle, and AWS hosting. The roadmap mentions EC2/S3 as candidates and RDS as optional. |
+
+```mermaid
+flowchart LR
+    Staff["Store staff"] --> UI["Planned React dashboard"]
+    UI -->|"HTTPS API"| Monolith["Planned feature modules in the FastAPI monolith"]
+    Monolith -->|"Scoped reads and transactions"| Operations[("PostgreSQL operational data")]
+    Data["Public and simulated data"] --> Analysis["Planned forecasting, simulation and optimization"]
+    Monolith -.->|"Conditional job submission"| Jobs["Proposed Redis and Celery"]
+    Jobs -.-> Analysis
+    Analysis -.->|"Conditional tracking and storage"| Artifacts["Proposed MLflow and artifact storage"]
+```
+
+The target keeps the monolith as the operational API and retains PostgreSQL
+transactions for related business writes. Background execution, if needed, can
+move long-running analysis outside the HTTP request without splitting the
+application into independent services. Operational records, public observations
+and simulations must retain distinct provenance.
+
+Production topology remains a proposal. Before deployment, review runtime and
+migration privileges, secret delivery, backup and recovery, observability and TLS.
+Module boundaries keep related writes and deployment simple today. They rely on
+explicit in-process contracts, and synchronous database access uses worker
+capacity while queries are waiting. [Architecture decisions](../decisions/README.md)

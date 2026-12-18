@@ -44,6 +44,12 @@ A supermarket has 100 units of yogurt expiring in three days. Forecast demand is
 
 ## 3. Technology stack and justifications
 
+**Current stack.** Python 3.12, uv, FastAPI, Pydantic and Pydantic Settings,
+synchronous SQLAlchemy 2.0 with Psycopg 3, PostgreSQL 17, Alembic, Docker Compose,
+Pytest and HTTPX, Ruff and strict mypy. The following selection table also
+retains future candidates. React and the analytical stack are planned.
+Redis, Celery, MLflow and cloud services are conditional proposals. CI and
+browser testing remain planned.
   ----------------------------------------------------------------------------------------------------------------------------------
   Technology              Purpose and reason for selection                                             CV value
   ----------------------- ---------------------------------------------------------------------------- -----------------------------
@@ -109,51 +115,29 @@ A supermarket has 100 units of yogurt expiring in three days. Forecast demand is
 | Technology | Purpose and justification |
 |---|---|
 | Python 3.12 | Shared backend and ML ecosystem |
-| PostgreSQL 17 | Proposed pinned database major version; relational integrity and ACID transactions |
+| PostgreSQL 17 | Pinned database major version with relational integrity and ACID transactions |
 | SQLAlchemy 2.0 (sync) | Typed mappings and straightforward transaction management |
 | Psycopg 3 | PostgreSQL driver |
 | Pydantic v2 / Pydantic Settings | Typed API validation and environment configuration |
 | uv | Dependency management and reproducible lockfile |
 | Ruff / mypy | Formatting, linting and static type checking |
-| PyJWT / pwdlib with Argon2id | Access tokens and secure password hashing |
+| Authentication libraries | Pending Milestone 3 Phase A review. Argon2id is the password-hashing requirement. |
 | HTTPX / pytest-cov | API testing and coverage |
 
 Start with FastAPI and PostgreSQL in Docker Compose. Use synchronous route handlers for blocking database access. Introduce Redis, Celery, MLflow and cloud services only when their respective features require them.
 
 ## 4. System architecture
 
-Use a modular monolith with separate background workers. This provides separation of responsibilities without the operational overhead of microservices for an individual developer.
+The implemented backend is a layered modular monolith with health endpoints and
+eight foundation tables. The [system architecture](system-architecture.md) covers
+the running system, local topology and planned production architecture. The
+[backend architecture](backend-architecture.md) defines the current request path
+and dependency and transaction conventions. The [development environment](development-environment.md)
+describes database provisioning and safeguards. See the [ADR index](../decisions/README.md)
+for accepted decisions.
 
-``` mermaid
-flowchart TD
-    UI[React / TypeScript / ECharts] --> API[FastAPI REST API]
-    API --> INV[Inventory module]
-    API --> INT[Intelligence module]
-    INV --> DB[(PostgreSQL)]
-    INT --> DB
-    INT --> Q[Redis task broker]
-    Q --> W[Celery workers]
-    W --> ML[Forecasting / Waste / Anomaly detection]
-    ML --> OPT[Inventory and pricing optimization]
-    OPT --> DB
-    ML --> MLF[MLflow]
-    MLF --> S3[Artifact storage / S3]
-```
-
-### Backend layers
-
-API routes handle HTTP and authorization; Pydantic schemas validate inputs and outputs; services own business rules and transaction boundaries; repositories encapsulate reusable queries; SQLAlchemy models define persistence; core modules handle configuration, security and errors. Repositories must not independently commit transactions.
-
-```mermaid
-flowchart TD
-    A[FastAPI routes] --> B[Services]
-    B --> C[Repositories]
-    C --> D[(PostgreSQL)]
-    A --> E[Pydantic schemas and authorization]
-    B --> F[Inventory / Sales / Waste / Procurement / Analytics]
-```
-
-ML lifecycle: ingestion → preprocessing → training → evaluation → registration → inference → monitoring.
+The planned ML lifecycle covers ingestion, preprocessing, training, evaluation,
+registration, inference and monitoring.
 
 ## 5. Machine learning implementation
 
@@ -284,28 +268,19 @@ Use a normalized PostgreSQL operational database with batch-level inventory, mul
 - Use Alembic migrations, foreign keys, unique constraints and checks.
 - Enforce tenant and store consistency using composite foreign keys where practical and transactional service validation otherwise.
 
-### 7.2 Core schema (18 tables)
+### 7.2 Implemented foundation and planned core tables
 
-The first eight tables are implemented. The [database schema reference](database-schema.md)
-is authoritative for their exact columns, constraints and indexes. Milestone 2 adds
-organization keys to store memberships and store listings, with composite references
-for tenant integrity. Categories support deactivation. Categories and both membership
-tables track updates. Store codes and SKUs are trimmed uppercase identifiers.
-Business types, units and membership roles use named checks. The remaining ten
-tables below are planned.
+Revision `0001` implements organizations, stores, users, two membership tables,
+categories, products and store listings. The [database schema](database-schema.md)
+is authoritative for columns, constraints, indexes and relationships. Tenant-scoped
+composite foreign keys, canonical identifiers and controlled roles and units are
+part of the implemented design.
 
-Notation: PK = primary key, FK = foreign key, UQ = unique. All `id` and FK columns are UUID unless specified. `created_at` and `updated_at` are TIMESTAMPTZ. Money and quantity fields use the numeric types above.
+The ten tables below are planned. IDs and foreign keys are UUID unless
+specified. Timestamps, money and quantities follow ?7.1.
 
-| Table | Columns | Key rules |
+| Table | Planned columns | Key rules |
 |---|---|---|
-| organizations | id PK, name, business_type, currency_code CHAR(3), is_active, created_at, updated_at | One currency per organization initially |
-| stores | id PK, organization_id FK, name, code, address (optional), timezone, is_active, created_at, updated_at | UQ(organization_id, code) |
-| users | id PK, full_name, email, password_hash, is_active, created_at, updated_at | Unique normalized email |
-| organization_memberships | organization_id FK, user_id FK, role, created_at, updated_at | Composite PK(organization_id, user_id) |
-| store_memberships | store_id, user_id, organization_id, role, created_at, updated_at | Composite PK(store_id, user_id); composite FKs to the store and the organization membership |
-| categories | id PK, organization_id FK, name, description (optional), is_active, created_at, updated_at | UQ(organization_id, name) |
-| products | id PK, organization_id FK, category_id FK, sku, barcode (optional), name, description (optional), unit_of_measure, is_perishable, default_shelf_life_days (optional), is_active, created_at, updated_at | UQ(organization_id, sku); category must belong to same tenant |
-| store_products | id PK, store_id, product_id, organization_id, selling_price, reorder_point, safety_stock, max_stock (optional), is_active, created_at, updated_at | UQ(store_id, product_id); composite FKs enforce the same tenant; finite nonnegative prices and thresholds |
 | suppliers | id PK, organization_id FK, name, email (optional), phone (optional), address (optional), is_active, created_at | Tenant scoped |
 | supplier_products | id PK, supplier_id FK, product_id FK, unit_cost, lead_time_days INTEGER, minimum_order_quantity, order_multiple, updated_at | UQ(supplier_id, product_id); same tenant; positive order multiple |
 | purchase_orders | id PK, store_id FK, supplier_id FK, created_by FK users, order_number, status, ordered_at (optional), expected_delivery_date (optional), created_at | UQ(store_id, order_number); supplier must belong to tenant |
@@ -319,22 +294,15 @@ Notation: PK = primary key, FK = foreign key, UQ = unique. All `id` and FK colum
 
 Text lengths should be explicitly defined in ORM models (e.g. names 150–200, SKU 50, email 255, codes 30–100; free-form notes TEXT). Statuses and roles must be constrained. Purchase order statuses: draft, ordered, partially_received, received, cancelled. Batch statuses: available, quarantined, closed. Waste reasons: expired, damaged, spoiled, quality_issue, other. Organization roles are `organization_admin`, `member` and `analyst`. Store roles are `store_manager`, `inventory_staff` and `analyst`. Define a permission matrix before implementing authorization.
 
-### 7.3 Relationships
+### 7.3 Planned relationships
+
+The [implemented ER diagram](database-schema.md#relationships) covers revision
+`0001`. The conceptual diagram below shows future transaction and procurement
+relationships, including their links to foundation tables.
 
 ```mermaid
 erDiagram
-    ORGANIZATIONS ||--o{ STORES : owns
-    ORGANIZATIONS ||--o{ CATEGORIES : defines
-    ORGANIZATIONS ||--o{ PRODUCTS : owns
     ORGANIZATIONS ||--o{ SUPPLIERS : contracts
-    ORGANIZATIONS ||--o{ ORGANIZATION_MEMBERSHIPS : grants
-    USERS ||--o{ ORGANIZATION_MEMBERSHIPS : joins
-    ORGANIZATION_MEMBERSHIPS ||--o{ STORE_MEMBERSHIPS : permits
-    STORES ||--o{ STORE_MEMBERSHIPS : grants
-    CATEGORIES ||--o{ PRODUCTS : groups
-    STORES ||--o{ STORE_PRODUCTS : stocks
-    PRODUCTS ||--o{ STORE_PRODUCTS : listed_as
-    SUPPLIERS ||--o{ SUPPLIER_PRODUCTS : supplies
     PRODUCTS ||--o{ SUPPLIER_PRODUCTS : sourced_as
     STORES ||--o{ PURCHASE_ORDERS : places
     SUPPLIERS ||--o{ PURCHASE_ORDERS : fulfills
@@ -359,7 +327,7 @@ The diagram is conceptual; actor foreign keys and tenant consistency keys are om
 
 | Table | Important fields / purpose |
 |---|---|
-| auth_sessions | user_id, refresh_token_hash, expires_at, revoked_at, token_family; rotation and logout |
+| Authentication sessions (proposed) | Table name, fields, lifecycle and transport pending Milestone 3 Phase A design approval. No session table exists in revision `0001`. |
 | idempotency_keys | tenant/store scope, operation, key, request_hash, result reference; unique scoped key |
 | data_sources | id, name, source_type, version; distinguish real, public and synthetic observations |
 | daily_sales_history | store_product_id, date, quantity_sold, price (optional), promotion (optional), data_source_id; unique source/product/date grain |
@@ -402,7 +370,7 @@ WHERE current_quantity > 0 AND status = 'available';
 
 ### 7.7 REST API contract
 
-Prefix business endpoints with `/api/v1`. Use resource-level authorization, pagination, filters, stable sorting, consistent errors and OpenAPI documentation.
+Only the unversioned health routes are implemented below. Business endpoints are planned under `/api/v1`; authentication endpoint proposals are subject to Milestone 3 design approval. Use resource-level authorization, pagination, filters, stable sorting, consistent errors and OpenAPI documentation.
 
 | Module | Endpoints (relative to prefix) |
 |---|---|
@@ -487,7 +455,7 @@ Perform sensitivity analysis for demand uncertainty, supplier lead times, shelf 
 
   Database migrations                 Alembic
 
-  Authentication                      JWT and role-based access control
+  Authentication                      Planned authentication and role-based access control
 
   CI/CD                               GitHub Actions
 
@@ -502,56 +470,21 @@ Maintain Architecture Decision Records (ADRs) explaining PostgreSQL vs MongoDB, 
 
 ## 11. Repository structure
 
-``` text
-wastewise-ai/
-├── frontend/
-│   ├── src/
-│   └── tests/
-├── backend/
-│   ├── app/
-│   │   ├── api/
-│   │   ├── core/
-│   │   ├── db/
-│   │   ├── models/
-│   │   ├── schemas/
-│   │   ├── repositories/
-│   │   ├── services/
-│   │   └── workers/
-│   ├── migrations/
-│   ├── tests/
-│   │   ├── unit/
-│   │   └── integration/
-│   ├── scripts/
-│   ├── alembic.ini
-│   ├── pyproject.toml
-│   ├── uv.lock
-│   └── Dockerfile
-├── ml/
-│   ├── preprocessing/
-│   ├── feature_engineering/
-│   ├── forecasting/
-│   ├── waste_prediction/
-│   ├── anomaly_detection/
-│   ├── optimization/
-│   ├── training/
-│   └── evaluation/
-├── simulation/
-│   ├── inventory_simulator/
-│   ├── baseline_policies/
-│   └── experiments/
-├── notebooks/
-├── data/
-├── infrastructure/
-├── docs/
-│   ├── architecture/
-│   └── decisions/
-├── .github/workflows/
-├── .env.example
-├── .gitignore
-├── AGENTS.md
-├── docker-compose.yml
-└── README.md
+```text
+backend/
+  app/{api,core,db,models,schemas,repositories,services}/
+  migrations/versions/
+  scripts/
+  tests/{unit,integration}/
+  Dockerfile, alembic.ini, pyproject.toml, uv.lock
+docs/
+  architecture/
+  decisions/
+AGENTS.md, README.md, .env.example, docker-compose.yml
 ```
+
+The frontend, ML experiments, simulator and deployment automation are planned.
+Use the [README](../../README.md) for development setup.
 
 ## 12. Development roadmap
 
@@ -572,11 +505,14 @@ Estimated 16 weeks part-time, subject to implementation and data availability. B
 
 ### Backend milestones (implement sequentially)
 
-| Milestone | Deliverables and acceptance criteria |
+| Milestone | Status and deliverables |
 |---|---|
-| 1. Initialization | uv, FastAPI, Docker Compose, PostgreSQL, SQLAlchemy, Alembic, configuration, health endpoints, initial tests |
-| 2. Database foundation | First eight core tables; tenant consistency; clean migration upgrade/downgrade/re-upgrade on disposable DB |
-| 3. Authentication | Argon2id, JWT, refresh sessions, RBAC, tenant isolation tests |
+| 1. Initialization | Complete. Python and uv, FastAPI, Compose, persistence tooling and health endpoints. |
+| 1.1. Initial follow-up | Complete. Included in the verified environment baseline. |
+| 1.2. Infrastructure hardening | Complete. Dedicated test database and role, connection safeguards and separate timeouts. |
+| 2. Database foundation | Complete. Eight tables, tenant consistency and guarded migration round trip. |
+| 2.1. Architecture documentation | Complete. Architecture, schema, environment and ADR alignment. |
+| 3. Authentication and authorization | Next feature milestone. Phase A approval precedes implementation. Design password authentication, session lifecycle, scope permissions and tenant access tests. |
 | 4. Product and procurement | Product APIs, supplier catalog, purchase order state transitions and tests |
 | 5. Inventory | Batches, ledger, receiving, adjustments, expiry queries, idempotency and reconciliation |
 | 6. Sales and waste | FEFO, atomic multi-item sales, waste recording, concurrent update and rollback tests |
@@ -649,52 +585,11 @@ Build the full-stack application around these validated components. Defer Kubern
 
 ## 17. Codex implementation workflow
 
-### Initial setup
+### Setup and implementation guidance
 
-Create a Git repository and place this plan at `docs/WasteWise_AI_Project_Plan.md`. Create `AGENTS.md` at the root. Section 7 is the proposed schema specification; if extracting it into `docs/architecture/database-schema.md`, keep one authoritative version and avoid divergence.
-
-```bash
-mkdir wastewise-ai
-cd wastewise-ai
-git init
-mkdir backend
-cd backend
-uv init --python 3.12
-uv add fastapi "uvicorn[standard]" sqlalchemy "psycopg[binary]" alembic pydantic-settings
-uv add --dev pytest pytest-cov httpx ruff mypy
-# At authentication milestone:
-uv add pyjwt "pwdlib[argon2]" email-validator
-```
-
-Alternatively let Codex perform initialization; do not duplicate setup. Use a local PostgreSQL Docker container initially, with secrets in ignored environment files. Swagger UI should be available at `http://localhost:8000/docs` once the API is running.
-
-### Suggested AGENTS.md content
-
-```markdown
-# WasteWise AI agent instructions
-
-Read docs/WasteWise_AI_Project_Plan.md before implementing changes.
-Use Python 3.12, FastAPI, synchronous SQLAlchemy 2.0, PostgreSQL,
-Psycopg 3, Alembic, Pydantic, uv, Docker, Pytest, Ruff and mypy.
-Follow the layered modular monolith. Services own transactions;
-repositories must not commit independently. Use typed models and schemas.
-Use UUIDs, Decimal, timezone-aware timestamps and database constraints.
-Use Alembic for all schema changes; never use create_all for application migrations.
-Never rewrite applied migrations or perform destructive migrations without approval.
-Enforce tenant/store authorization and preserve historical records.
-Every stock mutation must create an immutable ledger entry atomically.
-Use FEFO, reject expired/quarantined batches, prevent negative stock,
-lock rows consistently, support idempotency and roll back on failure.
-Never hardcode credentials or expose password hashes or tokens.
-Use Argon2id and securely managed refresh sessions.
-Test business logic and PostgreSQL integration, including concurrency,
-rollback, idempotency and tenant isolation. Do not substitute SQLite.
-Before coding, inspect the repository, propose changes and identify risks.
-After coding, run checks and report actual results, changed files,
-assumptions, unresolved issues and a suggested commit message.
-Implement only the requested milestone. Do not add unrelated infrastructure,
-frontend or ML features without approval. Do not claim unexecuted tests passed.
-```
+Use the [README](../../README.md) for setup, [AGENTS.md](../../AGENTS.md) for
+implementation constraints and the [database schema](database-schema.md) for
+implemented persistence.
 
 ### Milestone prompts
 
@@ -710,7 +605,7 @@ Give Codex one prompt at a time. Review the diff, run tests and commit each acce
 
 **Prompt 3 — Authentication**
 
-> Implement Argon2id, short-lived JWT access tokens, persisted hashed refresh sessions with rotation and revocation, login/refresh/logout/me, and organization/store RBAC. Define permission and onboarding rules. Test invalid credentials, expired tokens, inactive users, refresh reuse and cross-tenant access.
+> Begin with design review. Confirm authentication and session architecture, token and transport choices, onboarding and the permission matrix. Request Phase A approval before implementing the approved design and its tests.
 
 **Prompt 4 — Products and procurement**
 
@@ -750,23 +645,22 @@ Give Codex one prompt at a time. Review the diff, run tests and commit each acce
 | Partial PO receipt | Correct received quantity and status |
 | Migration on clean PostgreSQL | Upgrade succeeds; disposable downgrade/re-upgrade tested |
 
-Document ADRs with context, alternatives, decision, rationale and consequences:
-
-- ADR-001 FastAPI vs Django
-- ADR-002 PostgreSQL vs MongoDB
-- ADR-003 Modular monolith vs microservices
-- ADR-004 Batch-level inventory
-- ADR-005 Ledger and cached balance consistency
-- ADR-006 FEFO allocation
-- ADR-007 Pessimistic locking
-- ADR-008 Multi-organization isolation
-- ADR-009 Operational vs ML data separation
-- ADR-010 Synchronous database access
-- Future ADR: LightGBM vs neural forecasting, based on experimental results.
+Accepted decisions and reserved identifiers are tracked in the
+[ADR index](../decisions/README.md). Inventory acceptance cases above describe
+target behavior. Baseline schema checks are covered by PostgreSQL integration tests.
 
 ## 19. Revision assumptions and open decisions
 
-- Multi-organization support, UUIDs, decimal quantities, synchronous SQLAlchemy, local Docker and JWT authentication are proposed defaults, not confirmed business requirements.
+### Resolved
+
+The [ADR index](../decisions/README.md) records accepted implementation choices
+including the relational tenant model, synchronous SQLAlchemy, versioned migrations
+and Docker-based local development.
+
+### Open
+
+- Approve credential and session design, the authentication schema, token strategy, onboarding and role permissions in Milestone 3 Phase A.
+- Confirm production hosting, database runtime privileges and operational requirements before deployment.
 - The first eight core tables have an implemented schema. The remaining core and supporting tables still need migration design and validation.
 - Define expiry-label semantics, local sale cutoff, storage-capacity units, product unit conversion and stock adjustment policies before optimization or live use.
 - Decide refresh-session transport, CSRF protections where applicable, onboarding and permission matrix before exposing authentication publicly.

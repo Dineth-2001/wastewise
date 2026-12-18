@@ -4,7 +4,14 @@
 
 WasteWise AI is an intelligent food waste reduction platform for supermarkets. It combines batch-level inventory management, demand forecasting, waste prediction and inventory optimization.
 
-Read documents in `docs/architecture/` before making architectural decisions.
+Use the [updated project plan](docs/architecture/WasteWise_AI_Project_Plan_Updated.md)
+for scope and milestone status. Use the [database schema](docs/architecture/database-schema.md)
+for implemented tables, the [backend architecture](docs/architecture/backend-architecture.md)
+for layer boundaries and the [system architecture](docs/architecture/system-architecture.md)
+for current and proposed components. Follow the [README](README.md) for setup.
+Verify planned features against code before describing them as implemented. Update the
+affected documentation with implementation changes and record significant decisions
+in the [ADR index](docs/decisions/README.md).
 
 ## Technology stack
 
@@ -29,6 +36,7 @@ Use a modular monolith with layered architecture.
 - Pydantic schemas handle validation.
 - Services contain business logic and transaction boundaries.
 - Repositories contain reusable database queries.
+- Repositories must not independently commit transactions.
 - SQLAlchemy models define database entities.
 - Core modules contain configuration, security and shared infrastructure.
 

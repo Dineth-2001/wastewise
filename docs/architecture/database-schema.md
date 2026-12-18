@@ -3,6 +3,7 @@
 Milestone 2 implements eight PostgreSQL tables in Alembic revision `0001`.
 The project plan describes future purchasing, inventory, sales, waste and
 analytics tables. Those tables and the authorization policy are planned separately.
+[Planned database work](WasteWise_AI_Project_Plan_Updated.md#7-database-design)
 
 All columns are required unless marked nullable. All IDs and foreign-key
 columns are PostgreSQL `UUID`. Single-column `id` primary keys default to
@@ -65,7 +66,7 @@ Constraint names use the prefix `ck_<table>_`. The table lists their suffixes.
 | `organizations` | `name_nonblank` rejects blank names. `business_type` allows `supermarket`, `grocery_store`, `bakery`, `restaurant`, or `other`. `currency_code` requires three uppercase ASCII letters. |
 | `stores` | `name_nonblank` and `timezone_nonblank` reject blank values. `code_canonical` requires a nonempty, trimmed uppercase code. |
 | `users` | `full_name_nonblank` and `password_hash_nonblank` reject blank values. `email_canonical` requires `lower(btrim(email))`, a nonempty address and no whitespace. The canonical address is globally unique. |
-| `organization_memberships` | `role` allows `organization_admin`, `member`, or `analyst`. `member` establishes membership without organization-wide operational permissions. |
+| `organization_memberships` | `role` allows `organization_admin`, `member`, or `analyst`. `member` establishes organization membership. The intended permission policy grants it no organization-wide operational permissions. |
 | `store_memberships` | `role` allows `store_manager`, `inventory_staff`, or `analyst`. A user needs membership in the store's organization. |
 | `categories` | `name_nonblank` rejects blank names. Names are unique per organization with exact matching. |
 | `products` | `name_nonblank` rejects blank names. `sku_canonical` requires a nonempty, trimmed uppercase SKU. `unit_of_measure` allows `each`, `kg`, `g`, `l`, `ml`, `pack`, or `box`. `positive_shelf_life` requires positive days when a default is supplied. |

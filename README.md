@@ -5,12 +5,21 @@ inventory, demand forecasting and inventory optimization.
 
 ## Current status
 
-Milestone 1 initializes the backend. Milestone 1.2 hardens infrastructure and test
-isolation. Milestone 2 adds the eight foundation tables in Alembic revision `0001`.
-See the [implemented database schema](docs/architecture/database-schema.md).
-Authentication, inventory operations, ML, Redis, Celery and frontend work are deferred.
-The authoritative backend roadmap is
-[the updated project plan](docs/architecture/WasteWise_AI_Project_Plan_Updated.md).
+Milestones 1, 1.1, 1.2 and 2 are complete. The backend exposes health endpoints
+and has eight foundation tables under Alembic revision `0001`. Milestone 2.1
+records the architecture checkpoint. Milestone 3 authentication and authorization
+design is the next feature milestone, pending Phase A approval.
+
+## Documentation
+
+| Document | Maintains |
+| --- | --- |
+| [Updated project plan](docs/architecture/WasteWise_AI_Project_Plan_Updated.md) | Milestones, product scope and research roadmap |
+| [System architecture](docs/architecture/system-architecture.md) | Implemented system, target boundaries and deployment proposals |
+| [Backend architecture](docs/architecture/backend-architecture.md) | Layer dependencies, session lifecycle and transaction ownership |
+| [Database schema](docs/architecture/database-schema.md) | Authoritative implemented tables, constraints and indexes |
+| [Development environment](docs/architecture/development-environment.md) | Host/container boundaries and database safeguards |
+| [ADR index](docs/decisions/README.md) | Accepted architectural decisions and reserved IDs |
 
 ## Stack and structure
 
@@ -35,13 +44,14 @@ backend/
     schemas/               # API validation
     services/              # Orchestration; future transaction boundaries
     repositories/          # Queries; no independent commits
-    models/                # Future domain entities
-  migrations/              # Alembic environment and future revisions
+    models/                # Eight implemented foundation mappings
+  migrations/              # Alembic environment and revision 0001
   scripts/                 # Idempotent test database provisioning
   tests/unit/              # No real database required
   tests/integration/       # Restricted PostgreSQL test database required
   pyproject.toml, uv.lock, .python-version, alembic.ini, Dockerfile
 docs/architecture/
+docs/decisions/
 docker-compose.yml
 .env.example
 ```
@@ -145,8 +155,8 @@ securely in the process environment before provisioning. Do not put it in shell
 history. Do not run provisioning while test jobs are active.
 
 The test role has no superuser, database/role creation, replication, bypass-RLS or
-role-membership privileges. It can create/alter/drop objects only within its test
-database. The script refuses unexpected existing ownership or elevated test roles;
+role-membership privileges. It owns the test database and cannot connect to
+development. The script refuses unexpected existing ownership or elevated test roles;
 it never drops databases or changes database owners.
 
 PostgreSQL has no per-role DENY privilege. To prevent test access inherited through
@@ -284,13 +294,12 @@ constraints, tenant consistency and the initial migration round trip.
 | Administration | Existing PostgreSQL admin | Provision roles/databases and grant privileges; keep out of runtime after transition |
 | Development migrations | Future `wastewise_migrator` | Own application schema/objects; DDL in development database |
 | Application runtime | Future `wastewise_app` | CONNECT, schema USAGE, required table DML/sequence access; no DDL or ownership |
-| Automated tests | `wastewise_test` | Own test database only; no development CONNECT |
+| Automated tests | `wastewise_test` | Owns the test database and has no development CONNECT |
 
 The existing development URL still uses its original superuser credentials and
 ownership. Migrating runtime and schema roles is a separate approved change.
-Separate runtime/migration roles are not a prerequisite for local Milestone 2,
-but are recommended before deployment or shared environments; they prevent an
-application compromise from obtaining DDL/admin privileges. New runtime roles
+Separate runtime and migration roles are recommended before deployment or shared
+environments to limit an application compromise to runtime privileges. New runtime roles
 must receive explicit CONNECT grants after removal of PUBLIC access. Do not grant
 the test role membership in any development/admin role.
 
