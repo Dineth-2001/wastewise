@@ -16,7 +16,9 @@ class UnsafeTestDatabase(ValueError):
 
 
 class DatabaseTestSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=ROOT / ".env", extra="ignore", hide_input_in_errors=True
+    )
 
     test_database_url: SecretStr = Field(min_length=1)
     test_database_name: Literal["wastewise_test"]

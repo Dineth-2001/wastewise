@@ -121,15 +121,14 @@ browser testing remain planned.
 | Pydantic v2 / Pydantic Settings | Typed API validation and environment configuration |
 | uv | Dependency management and reproducible lockfile |
 | Ruff / mypy | Formatting, linting and static type checking |
-| Authentication libraries | Pending Milestone 3 Phase A review. Argon2id is the password-hashing requirement. |
+| Authentication libraries | PyJWT HS256 and pwdlib Argon2id. See [authentication architecture](authentication.md). |
 | HTTPX / pytest-cov | API testing and coverage |
 
 Start with FastAPI and PostgreSQL in Docker Compose. Use synchronous route handlers for blocking database access. Introduce Redis, Celery, MLflow and cloud services only when their respective features require them.
 
 ## 4. System architecture
 
-The implemented backend is a layered modular monolith with health endpoints and
-eight foundation tables. The [system architecture](system-architecture.md) covers
+The implemented backend is a layered modular monolith with health and authentication endpoints, eight foundation tables and two authentication tables. The [system architecture](system-architecture.md) covers
 the running system, local topology and planned production architecture. The
 [backend architecture](backend-architecture.md) defines the current request path
 and dependency and transaction conventions. The [development environment](development-environment.md)
@@ -292,12 +291,12 @@ specified. Timestamps, money and quantities follow ?7.1.
 | sale_allocations | id PK, sale_item_id FK, batch_id FK, quantity | Positive quantity; matching store/product; sum equals sale item quantity |
 | waste_records | id PK, batch_id FK, quantity, reason, notes (optional), recorded_by (optional FK users), wasted_at, created_at | Positive quantity; immutable historical record |
 
-Text lengths should be explicitly defined in ORM models (e.g. names 150–200, SKU 50, email 255, codes 30–100; free-form notes TEXT). Statuses and roles must be constrained. Purchase order statuses: draft, ordered, partially_received, received, cancelled. Batch statuses: available, quarantined, closed. Waste reasons: expired, damaged, spoiled, quality_issue, other. Organization roles are `organization_admin`, `member` and `analyst`. Store roles are `store_manager`, `inventory_staff` and `analyst`. Define a permission matrix before implementing authorization.
+Text lengths should be explicitly defined in ORM models (e.g. names 150–200, SKU 50, email 255, codes 30–100; free-form notes TEXT). Statuses and roles must be constrained. Purchase order statuses: draft, ordered, partially_received, received, cancelled. Batch statuses: available, quarantined, closed. Waste reasons: expired, damaged, spoiled, quality_issue, other. Organization roles are `organization_admin`, `member` and `analyst`. Store roles are `store_manager`, `inventory_staff` and `analyst`. The permission matrix is implemented for the foundation roles. See the [authentication architecture](authentication.md#exact-permission-grants).
 
 ### 7.3 Planned relationships
 
-The [implemented ER diagram](database-schema.md#relationships) covers revision
-`0001`. The conceptual diagram below shows future transaction and procurement
+The [implemented ER diagrams](database-schema.md#relationships) cover foundation revision
+`0001` and authentication revision `0002`. The conceptual diagram below shows future transaction and procurement
 relationships, including their links to foundation tables.
 
 ```mermaid
@@ -327,7 +326,7 @@ The diagram is conceptual; actor foreign keys and tenant consistency keys are om
 
 | Table | Important fields / purpose |
 |---|---|
-| Authentication sessions (proposed) | Table name, fields, lifecycle and transport pending Milestone 3 Phase A design approval. No session table exists in revision `0001`. |
+| Authentication sessions (implemented) | Revision `0002` adds auth_sessions and refresh_tokens. See the [schema](database-schema.md#authentication-tables). |
 | idempotency_keys | tenant/store scope, operation, key, request_hash, result reference; unique scoped key |
 | data_sources | id, name, source_type, version; distinguish real, public and synthetic observations |
 | daily_sales_history | store_product_id, date, quantity_sold, price (optional), promotion (optional), data_source_id; unique source/product/date grain |
@@ -342,7 +341,7 @@ The diagram is conceptual; actor foreign keys and tenant consistency keys are om
 | recommendation_outcomes | recommendation_id, observed_waste, observed_revenue, evaluation_window, evaluated_at |
 | alerts | store_id, batch_id (optional), severity, message, status, created_at |
 
-These supporting tables are logical designs. Add the authentication and idempotency tables when implementing those features. Finalize ML schemas after dataset exploration. Keep simulation runs isolated from operational stock, with run identifiers, policy, seed and provenance. Do not invent transaction-level records when importing M5 daily sales. Missing stockout or promotion information must remain unknown rather than being treated as zero or false.
+The other supporting tables remain logical designs. Add idempotency tables when implementing the corresponding operations. Finalize ML schemas after dataset exploration. Keep simulation runs isolated from operational stock, with run identifiers, policy, seed and provenance. Do not invent transaction-level records when importing M5 daily sales. Missing stockout or promotion information must remain unknown rather than being treated as zero or false.
 
 ### 7.5 Constraints and indexes
 
@@ -370,11 +369,11 @@ WHERE current_quantity > 0 AND status = 'available';
 
 ### 7.7 REST API contract
 
-Only the unversioned health routes are implemented below. Business endpoints are planned under `/api/v1`; authentication endpoint proposals are subject to Milestone 3 design approval. Use resource-level authorization, pagination, filters, stable sorting, consistent errors and OpenAPI documentation.
+Unversioned health and versioned authentication routes are implemented. Business endpoints are planned under `/api/v1`. Use resource-level authorization, pagination, filters, stable sorting, consistent errors and OpenAPI documentation.
 
 | Module | Endpoints (relative to prefix) |
 |---|---|
-| Authentication | POST /auth/login, /auth/refresh, /auth/logout; GET /auth/me |
+| Authentication | POST /auth/login, /auth/refresh, /auth/logout, /auth/logout-all; GET /auth/me |
 | Organizations | GET/POST /organizations; GET/POST /stores; controlled onboarding and membership management |
 | Products | GET/POST /categories, /products; GET/PATCH /products/{id}; GET/POST /stores/{id}/products; PATCH /store-products/{id} |
 | Procurement | GET/POST /suppliers; POST /supplier-products; GET/POST /purchase-orders; GET /purchase-orders/{id}; POST /purchase-orders/{id}/submit, /receive, /cancel |
@@ -455,7 +454,7 @@ Perform sensitivity analysis for demand uncertainty, supplier lead times, shelf 
 
   Database migrations                 Alembic
 
-  Authentication                      Planned authentication and role-based access control
+  Authentication                      Session authentication and scoped role-based access control
 
   CI/CD                               GitHub Actions
 
@@ -512,7 +511,7 @@ Estimated 16 weeks part-time, subject to implementation and data availability. B
 | 1.2. Infrastructure hardening | Complete. Dedicated test database and role, connection safeguards and separate timeouts. |
 | 2. Database foundation | Complete. Eight tables, tenant consistency and guarded migration round trip. |
 | 2.1. Architecture documentation | Complete. Architecture, schema, environment and ADR alignment. |
-| 3. Authentication and authorization | Next feature milestone. Phase A approval precedes implementation. Design password authentication, session lifecycle, scope permissions and tenant access tests. |
+| 3. Authentication and authorization | Implemented. Database-backed sessions, refresh rotation, scoped grants, administrator bootstrap and PostgreSQL concurrency tests. |
 | 4. Product and procurement | Product APIs, supplier catalog, purchase order state transitions and tests |
 | 5. Inventory | Batches, ledger, receiving, adjustments, expiry queries, idempotency and reconciliation |
 | 6. Sales and waste | FEFO, atomic multi-item sales, waste recording, concurrent update and rollback tests |
@@ -605,7 +604,7 @@ Give Codex one prompt at a time. Review the diff, run tests and commit each acce
 
 **Prompt 3 — Authentication**
 
-> Begin with design review. Confirm authentication and session architecture, token and transport choices, onboarding and the permission matrix. Request Phase A approval before implementing the approved design and its tests.
+> Phase A design was approved. Implement the authentication endpoints, session migration, tenant-aware role checks, fresh-install bootstrap and security tests. Preserve guarded database migrations and report executed checks.
 
 **Prompt 4 — Products and procurement**
 
@@ -659,11 +658,10 @@ and Docker-based local development.
 
 ### Open
 
-- Approve credential and session design, the authentication schema, token strategy, onboarding and role permissions in Milestone 3 Phase A.
 - Confirm production hosting, database runtime privileges and operational requirements before deployment.
 - The first eight core tables have an implemented schema. The remaining core and supporting tables still need migration design and validation.
 - Define expiry-label semantics, local sale cutoff, storage-capacity units, product unit conversion and stock adjustment policies before optimization or live use.
-- Decide refresh-session transport, CSRF protections where applicable, onboarding and permission matrix before exposing authentication publicly.
+- Review browser cookie transport, CSRF, account recovery, onboarding and deployment safeguards before exposing authentication publicly.
 - FEFO is an allocation policy; actual batch-level sales may require explicit scanned batch identifiers in a real pilot.
 - M5 lacks complete expiry and waste observations. Dataset availability and library compatibility have not been independently verified in this revision.
 - Backend-first sequencing does not remove the need for early dataset validation before finalizing ML schemas.

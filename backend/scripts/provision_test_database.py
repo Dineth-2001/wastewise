@@ -9,14 +9,25 @@ import psycopg
 from dotenv import dotenv_values, set_key
 from psycopg import sql
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 from app.core.config import ROOT, Settings
+from app.db.diagnostics import (
+    safe_configuration,
+    safe_database_diagnostics,
+    suppress_raw_database_logs,
+)
 
 TEST_NAME = "wastewise_test"
 
 
+@safe_database_diagnostics(
+    "Test provisioning failed. Check PostgreSQL connectivity and administrator privileges."
+)
 def provision(*, write_env: bool) -> None:
-    settings = Settings()
+    suppress_raw_database_logs()
+    with safe_configuration("Invalid provisioning settings. Check DATABASE_URL and timeouts."):
+        settings = Settings()
     dev = make_url(settings.database_url.get_secret_value())
     if not dev.database or dev.database == TEST_NAME:
         raise ValueError("Development database must be distinct from the approved test database")
@@ -24,8 +35,15 @@ def provision(*, write_env: bool) -> None:
     configured = values.get("TEST_DATABASE_URL")
     password = values.get("TEST_DATABASE_PASSWORD")
     if configured:
-        existing_url = make_url(configured)
-        if existing_url.database != TEST_NAME or existing_url.username != TEST_NAME:
+        try:
+            existing_url = make_url(configured)
+        except (ValueError, ArgumentError):
+            existing_url = None
+        if (
+            existing_url is None
+            or existing_url.database != TEST_NAME
+            or existing_url.username != TEST_NAME
+        ):
             raise ValueError("Existing test URL does not name the approved database and role")
         password = password or existing_url.password
     if not password:

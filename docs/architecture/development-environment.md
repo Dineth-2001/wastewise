@@ -26,8 +26,7 @@ precedence. Host runs use `DATABASE_URL`. Compose sets the API's
 `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`. Existing volume
 credentials are independent of later edits to those initialization values.
 Keep real credentials in the ignored environment file or process environment.
-Store placeholder values in `.env.example`. The settings type masks database
-URLs in representations, and application and tooling output should omit them.
+Store placeholder values in `.env.example`. The API requires a separate random `JWT_SECRET` at startup. Configure it using the [README instructions](../../README.md#authentication-setup). Signing settings live in `AuthSettings`; database-only migrations and provisioning do not load that key. The settings type masks database URLs in representations, and application and tooling output should omit credentials.
 
 ## Test database and migrations
 
@@ -67,3 +66,28 @@ applying a reviewed revision to development. [Alembic commands](../../README.md#
 These are separate limits rather than a request-wide deadline. Pytest provides
 unit and real PostgreSQL integration checks. Ruff covers lint and formatting,
 and mypy uses strict checking. [Testing and quality commands](../../README.md#testing-and-quality-checks)
+
+
+## Credential-safe database diagnostics
+
+During Milestone 3, PostgreSQL refused a test connection and pytest's long
+traceback displayed Psycopg's connection string and keyword arguments, including
+the test password. Psycopg can also put connection input in an exception message
+when parsing invalid connection strings. The same driver path handles the
+development database. JWT signing keys are separate from database settings, and
+the API sanitizes signing and database configuration failures at startup.
+
+SQLAlchemy hides bound values. Connection, migration and provisioning boundaries
+replace raw database exceptions with messages that identify the failed operation.
+The API returns generic database errors and pytest reports unavailable integration
+databases without printing a driver traceback. WasteWise suppresses raw SQLAlchemy
+engine and pool logs for its engine and the Psycopg loggers used by the driver.
+
+Use the service health, port, selected database and role, privileges, and migration
+revision to diagnose failures. Keep real credentials out of command arguments and
+shared output. Debuggers, traceback capture with local variables, process and
+container environment inspection, shell transcripts, APM and PostgreSQL statement
+or audit logging are outside these controls. In particular, provisioning issues
+password-bearing role DDL. Review server and proxy logging before provisioning,
+restrict access to those logs, and use synthetic credentials when collecting
+driver-level traces.

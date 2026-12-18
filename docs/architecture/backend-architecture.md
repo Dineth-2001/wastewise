@@ -1,18 +1,17 @@
 # Backend architecture
 
-The backend is a layered modular monolith. The implemented request path is health
-only. The eight SQLAlchemy models establish persistence, and future business
+The backend is a layered modular monolith. Health and authentication routes share the request session dependency. Ten SQLAlchemy models establish persistence, and future business
 modules will use the same layer boundaries. [Schema reference](database-schema.md)
 
 | Layer | Implemented today | Convention for business modules |
 | --- | --- | --- |
-| `api/` | Health routes and the `get_session` dependency. The v1 router is a placeholder. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
-| `schemas/` | Pydantic health response. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
-| `services/` | Readiness orchestration, mapping SQLAlchemy errors to an unavailable result. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
-| `repositories/` | Readiness executes `SELECT 1`. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
-| `models/` | Eight typed SQLAlchemy mappings registered with shared metadata. | Represent persistent entities and database constraints. |
+| `api/` | Health routes and the `get_session` dependency. The v1 router serves authentication and provides scope dependencies. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
+| `schemas/` | Health, credential input, token and profile contracts. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
+| `services/` | Readiness, login, refresh rotation, revocation, scoped permission and profile lookup. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
+| `repositories/` | Readiness executes `SELECT 1`. Authentication queries locate token families and lock current rows. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
+| `models/` | Ten typed SQLAlchemy mappings registered with shared metadata. | Represent persistent entities and database constraints. |
 | `db/` | Declarative base, engine, session factory and test database guards. | Supply persistence infrastructure to the application and tooling. |
-| `core/` | Validated Pydantic Settings. | Maintain shared configuration and infrastructure policy. |
+| `core/` | Separate database and signing settings, password hashing and JWT validation. | Maintain shared configuration and infrastructure policy. |
 
 ```mermaid
 flowchart TD
@@ -24,7 +23,7 @@ flowchart TD
     Services --> Repositories["Repositories"]
     Repositories --> PG[("PostgreSQL")]
     API -.->|"Session provided by composition root"| DB
-    Repositories -.->|"Future domain queries"| Models["SQLAlchemy models"]
+    Repositories -->|"Authentication queries"| Models["SQLAlchemy models"]
     Models --> Base["db.Base metadata"]
     Alembic["Alembic"] --> Models
     DB --> Core
@@ -35,7 +34,9 @@ readiness repository uses its injected session directly. Domain queries may use
 models, and services may use model or application types as needed. Lower layers
 should remain independent of HTTP routes, request objects and response mapping.
 Business endpoints should call services rather than putting transactions in routes
-or scattering them across repositories.
+or scattering them across repositories. Authentication services currently own
+login, rotation and revocation commits. Repository functions issue queries and locks.
+Request session closure rolls back outstanding work after a failure.
 
 ## Request lifecycle and transaction ownership
 
@@ -72,20 +73,33 @@ Future mutation services should own a single transaction per use case, pass the
 same session to every repository, and commit or roll back the whole operation.
 Request teardown is a cleanup boundary. It does not substitute for commit.
 
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Route as Authentication route
+    participant Dep as get_session and bearer dependency
+    participant Service as Auth or authorization service
+    participant Repo as Auth query helpers
+    participant DB as PostgreSQL
+    Client->>Route: Login, refresh or protected request
+    Route->>Dep: Resolve settings, session and bearer
+    Dep-->>Route: Dependencies
+    Route->>Service: Validate credential or current access
+    Service->>Repo: Lock user, session and token in order
+    Repo->>DB: Read and lock current records
+    DB-->>Repo: Current account and session state
+    Service->>DB: Write rotation or revocation, then commit
+    Service-->>Route: Safe response DTO
+    Route-->>Client: Token pair, profile or generic error
+```
+
 ## Errors, testing and authorization
 
-Today readiness catches SQLAlchemy errors in the service and returns a generic
-503 through the route. Other framework behavior uses FastAPI defaults. There is
-no domain exception mapping or resource-level error policy implemented yet.
+Readiness returns a generic 503 when its query fails. Auth exception handlers map credential, scope and input errors to sanitized responses. SQLAlchemy exceptions map to a generic 503.
 
 Unit tests override the session dependency or mock database infrastructure.
 PostgreSQL tests cover readiness, privileges, constraints, rollback and the guarded
-migration round trip. Scope enforcement in future services will need authorization
-tests in addition to today's composite FK tests.
+migration round trip. Authentication tests exercise replay, transaction races, session expiry and current tenant grants.
 [Test database safeguards](development-environment.md#test-database-and-migrations)
 
-Milestone 3 will design authentication at the API dependency boundary and
-resource authorization in the service/query path. The data model already provides
-users and scope-specific membership roles. Permission mapping, onboarding,
-session schema, token lifecycle and error behavior are pending Phase A approval.
-[Authentication roadmap](WasteWise_AI_Project_Plan_Updated.md#backend-milestones-implement-sequentially)
+Protected routes use the bearer and current-user dependencies. Future business routes can attach require_org or require_store and must constrain their queries to the same scope. See the [authentication architecture](authentication.md).

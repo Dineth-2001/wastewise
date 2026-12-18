@@ -17,9 +17,11 @@ contemporaneous decision record.
 | [ADR-014](014-decimal-values.md) | Use decimal values for money and quantities | Accepted and implemented |
 | [ADR-015](015-alembic-migrations.md) | Use Alembic for schema changes | Accepted and implemented |
 | [ADR-016](016-soft-deactivation.md) | Deactivate master data and restrict referenced deletion | Accepted and implemented |
+| [ADR-017](017-stateful-authentication.md) | Database-backed authentication sessions and scoped grants | Accepted and implemented |
 
-The plan already assigned these identifiers to future decision records. Their
-subjects remain on the roadmap and this index does not record approval for them.
+Rationale in the ADRs is reconstructed from the project plan and implementation
+where earlier records did not capture the discussion. Reserved identifiers remain
+on the roadmap and do not record approval for those future decisions.
 
 | Reserved ID | Subject |
 | --- | --- |

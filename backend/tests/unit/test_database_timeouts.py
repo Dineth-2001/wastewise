@@ -15,7 +15,10 @@ def test_engine_uses_separate_configurable_timeouts() -> None:
         db_statement_timeout_ms=5000,
         migration_statement_timeout_ms=180000,
     )
-    with patch("app.db.session.create_engine") as create:
+    with (
+        patch("app.db.session.create_engine") as create,
+        patch("app.db.session.event.listen"),
+    ):
         build_engine(settings)
         assert create.call_args.kwargs["pool_timeout"] == 9
         assert create.call_args.kwargs["connect_args"] == {

@@ -1,14 +1,11 @@
-# WasteWise AI
+﻿# WasteWise AI
 
 WasteWise AI is a supermarket food waste reduction platform planned around batch
 inventory, demand forecasting and inventory optimization.
 
 ## Current status
 
-Milestones 1, 1.1, 1.2 and 2 are complete. The backend exposes health endpoints
-and has eight foundation tables under Alembic revision `0001`. Milestone 2.1
-records the architecture checkpoint. Milestone 3 authentication and authorization
-design is the next feature milestone, pending Phase A approval.
+Milestones 1, 1.1, 1.2, 2, 2.1 and 3 are complete, covering the hardened backend foundation, eight core tables, architecture documentation and tenant-aware authentication. Revision `0002` adds two session tables. Health and authentication endpoints are available. Business APIs remain planned.
 
 ## Documentation
 
@@ -18,6 +15,7 @@ design is the next feature milestone, pending Phase A approval.
 | [System architecture](docs/architecture/system-architecture.md) | Implemented system, target boundaries and deployment proposals |
 | [Backend architecture](docs/architecture/backend-architecture.md) | Layer dependencies, session lifecycle and transaction ownership |
 | [Database schema](docs/architecture/database-schema.md) | Authoritative implemented tables, constraints and indexes |
+| [Authentication](docs/architecture/authentication.md) | API contract, permission matrix, bootstrap and production requirements |
 | [Development environment](docs/architecture/development-environment.md) | Host/container boundaries and database safeguards |
 | [ADR index](docs/decisions/README.md) | Accepted architectural decisions and reserved IDs |
 
@@ -31,6 +29,7 @@ design is the next feature milestone, pending Phase A approval.
 | PostgreSQL 17 | Relational integrity, transactions and concurrency controls |
 | SQLAlchemy 2.0, synchronous Psycopg 3 | Typed persistence and straightforward transactions |
 | Alembic | Reviewed, versioned schema changes |
+| PyJWT and pwdlib with Argon2 | Signed access tokens and adaptive password hashing |
 | Docker Compose in Ubuntu WSL | Reproducible local PostgreSQL with persistent storage |
 | Pytest, Ruff, mypy | Behavior verification, formatting, linting and strict typing |
 
@@ -42,11 +41,11 @@ backend/
     core/                  # Environment settings
     db/                    # Engine, sessions, metadata and test safety
     schemas/               # API validation
-    services/              # Orchestration; future transaction boundaries
+    services/              # Use cases and transaction ownership
     repositories/          # Queries; no independent commits
-    models/                # Eight implemented foundation mappings
-  migrations/              # Alembic environment and revision 0001
-  scripts/                 # Idempotent test database provisioning
+    models/                # Foundation and authentication mappings
+  migrations/              # Alembic environment and revisions 0001 and 0002
+  scripts/                 # Test database provisioning and administrator bootstrap
   tests/unit/              # No real database required
   tests/integration/       # Restricted PostgreSQL test database required
   pyproject.toml, uv.lock, .python-version, alembic.ini, Dockerfile
@@ -58,7 +57,7 @@ docker-compose.yml
 
 Synchronous HTTP handlers run blocking queries in FastAPI worker threads. Each
 request receives an injected session; closing it rolls back uncommitted work.
-Services will own explicit commits. Lifespan creates the engine/session factory
+Authentication services own their explicit commits; business services will own their use-case transactions. Lifespan creates the engine/session factory
 and disposes the engine on shutdown. Startup does not require a healthy database.
 
 ## Prerequisites
@@ -234,8 +233,8 @@ uv run --locked alembic upgrade head --sql
 uv run --locked alembic upgrade head
 ```
 
-Revision `0001` creates the eight foundation tables. After upgrading, `current`
-should report `0001 (head)`. Add future model imports in `app/models/__init__.py`; generate changes
+Revision `0001` creates eight foundation tables. Revision `0002` adds two authentication tables. After upgrading, `current`
+should report `0002 (head)`. Add future model imports in `app/models/__init__.py`; generate changes
 using `alembic revision --autogenerate -m "description"` and review the result.
 Never use `create_all()` or edit applied revisions.
 
@@ -310,6 +309,8 @@ can still bypass application safeguards. Never log full connection URLs/password
 
 ## Troubleshooting
 
+Database errors omit connection details. See the operational guidance for collecting diagnostics safely. [Credential-safe database diagnostics](docs/architecture/development-environment.md#credential-safe-database-diagnostics)
+
 - **Docker missing in PowerShell:** use `wsl.exe -d Ubuntu -- ...`; verify Docker
   inside WSL before considering any installation/configuration change.
 - **Connection refused:** check WSL container health, published port, localhost
@@ -330,3 +331,21 @@ can still bypass application safeguards. Never log full connection URLs/password
   `git -c safe.directory=D:/Projects/wastewise status`; do not trust every path.
 - **HTTPX deprecation warning:** current upstream Starlette emits a warning for
   its HTTPX test client. Tests still run; no extra dependency was added for it.
+
+## Authentication setup
+
+From `backend/`, after syncing dependencies, generate the API signing key once in the ignored root .env. This command preserves an existing nonempty key and does not print the generated value.
+
+```console
+uv run --locked python -c "import secrets; from dotenv import dotenv_values,set_key; p='../.env'; existing=dotenv_values(p).get('JWT_SECRET'); existing or set_key(p,'JWT_SECRET',secrets.token_urlsafe(32))"
+```
+
+Keep the key consistent across API restarts. Database-only tools operate without it. Optional settings are JWT_ISSUER, JWT_AUDIENCE, ACCESS_TTL_SECONDS (900) and SESSION_TTL_SECONDS (604800).
+
+After applying migrations, a local operator can bootstrap an **empty installation** from an interactive terminal. Supply the real organization identity and administrator email in place of these example values.
+
+```console
+uv run --locked python -m scripts.bootstrap_admin --organization "Example Market" --business-type supermarket --currency USD --name "Initial Administrator" --email admin@example.test
+```
+
+Enter and confirm the password at the hidden prompt. In local Swagger at `/docs`, call `POST /api/v1/auth/login` and use the returned access token in **Authorize**. Refresh one request at a time. See the [authentication architecture](docs/architecture/authentication.md) for all five endpoints and the role matrix.

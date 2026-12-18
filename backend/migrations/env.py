@@ -5,6 +5,7 @@ from alembic import context
 from app import models  # noqa: F401
 from app.core.config import Settings
 from app.db.base import Base
+from app.db.diagnostics import safe_configuration, safe_database_diagnostics
 from app.db.session import build_engine
 from app.db.test_safety import DatabaseTestSettings, verify_test_connection
 
@@ -22,7 +23,7 @@ def run_migrations_offline() -> None:
     if test_mode or context.config.attributes.get("test_configuration") is not None:
         raise RuntimeError("Test migrations require a verified online connection")
     context.configure(
-        url=Settings().database_url.get_secret_value(),
+        dialect_name="postgresql",
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -71,7 +72,13 @@ def run_migrations_online() -> None:
         engine.dispose()
 
 
-if context.is_offline_mode():
-    run_migrations_offline()
-else:
-    run_migrations_online()
+with (
+    safe_configuration("Invalid migration settings. Check the selected database configuration."),
+    safe_database_diagnostics(
+        "PostgreSQL migration failed. Check connectivity, privileges and the target revision."
+    ),
+):
+    if context.is_offline_mode():
+        run_migrations_offline()
+    else:
+        run_migrations_online()

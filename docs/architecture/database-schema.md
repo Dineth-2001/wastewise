@@ -1,13 +1,14 @@
 # Implemented database schema
 
 Milestone 2 implements eight PostgreSQL tables in Alembic revision `0001`.
-The project plan describes future purchasing, inventory, sales, waste and
-analytics tables. Those tables and the authorization policy are planned separately.
+Revision `0002` adds two authentication tables. Purchasing, batch inventory,
+sales, waste and analytics tables remain planned. This document describes the
+implemented schema across revisions `0001` and `0002`.
 [Planned database work](WasteWise_AI_Project_Plan_Updated.md#7-database-design)
 
 All columns are required unless marked nullable. All IDs and foreign-key
 columns are PostgreSQL `UUID`. Single-column `id` primary keys default to
-`gen_random_uuid()`. All eight tables have `created_at` and `updated_at` as
+`gen_random_uuid()`. All eight foundation tables have `created_at` and `updated_at` as
 `TIMESTAMPTZ NOT NULL DEFAULT now()`. SQLAlchemy supplies `updated_at` on its
 generated updates. Direct SQL and bulk data operations must maintain it explicitly
 where necessary. There are no database triggers. Every `is_active` defaults to
@@ -119,10 +120,31 @@ organization and store permissions. Composite FKs enforce relationship integrity
 independently of authorization.
 
 Memberships represent current grants. Revoke any dependent store memberships
-before removing the organization membership. Historical role auditing and the
-permission matrix are future work. Future transaction tables must add restrictive
+before removing the organization membership. Historical role auditing remains planned. The current [permission matrix](authentication.md#exact-permission-grants) applies to active scopes. Future transaction tables must add restrictive
 references where needed. An unreferenced master row can still be deleted via SQL.
 
 The initial migration downgrade removes the eight tables. The guarded integration
 test checks they are empty under a lock and verifies the round trip in a
 transaction against `wastewise_test`.
+
+## Authentication tables
+
+Revision `0002` extends the foundation. Both primary keys are UUIDs defaulting to gen_random_uuid(). All timestamps below are TIMESTAMPTZ. Required columns have NOT NULL constraints.
+
+| Table | Required columns | Nullable columns |
+| --- | --- | --- |
+| auth_sessions | id UUID PK, user_id UUID FK to users.id, created_at and last_used_at default now(), expires_at | revoked_at, revocation_reason VARCHAR(32) |
+| refresh_tokens | id UUID PK, session_id UUID FK to auth_sessions.id, token_hash BYTEA, created_at default now(), expires_at | used_at, revoked_at, replaced_by_id UUID |
+
+Named checks `ck_auth_sessions_lifetime`, `ck_auth_sessions_revocation_time`, `ck_auth_sessions_revocation_pair` and `ck_auth_sessions_reason` require created_at <= last_used_at < expires_at, revoked_at >= created_at when present, a paired revocation time and reason, and an allowed reason value. Revocation time and reason must be set together. Allowed reasons are logout, logout_all, refresh_reuse and user_disabled. The `ix_auth_sessions_user_id_pair` and `ix_auth_sessions_expires_at` indexes support per-user revocation and expiry scans.
+
+Named checks `ck_refresh_tokens_digest_size`, `ck_refresh_tokens_lifetime`, `ck_refresh_tokens_used_time`, `ck_refresh_tokens_revocation_time` and `ck_refresh_tokens_replacement` require a 32-byte digest, expires_at > created_at, created_at <= used_at < expires_at and revoked_at >= created_at when applicable. used_at and replaced_by_id must be set together and self-replacement is forbidden. Unique constraints `uq_refresh_tokens_token_hash`, `uq_refresh_tokens_replaced_by_id` and `uq_refresh_tokens_session_id_pair` cover token_hash, replaced_by_id and (session_id, id). The partial unique index `uq_refresh_tokens_outstanding` on session_id where used_at and revoked_at are both null permits one outstanding generation. The `fk_refresh_tokens_successor` composite FK (session_id, replaced_by_id) references refresh_tokens(session_id, id). Its deferred check allows consumption before successor insertion in one transaction. It uses ON DELETE NO ACTION and ON UPDATE RESTRICT. The `fk_refresh_tokens_session_id_auth_sessions` and `fk_auth_sessions_user_id_users` parent FKs restrict deletion and updates. The service assigns the parent deadline to each refresh token.
+
+```mermaid
+erDiagram
+    users ||--o{ auth_sessions : owns
+    auth_sessions ||--o{ refresh_tokens : issues
+    refresh_tokens o|--o| refresh_tokens : replaces
+```
+
+See [session and token lifecycle](authentication.md#credentials-and-session-lifecycle) for revocation and retention.
