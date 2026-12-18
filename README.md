@@ -5,12 +5,16 @@ inventory, demand forecasting and inventory optimization.
 
 ## Current status
 
-Milestones 1, 1.1, 1.2, 2, 2.1 and 3 are complete, covering the hardened backend foundation, eight core tables, architecture documentation and tenant-aware authentication. Revision `0002` adds two session tables. Health and authentication endpoints are available. Business APIs remain planned.
+Milestones 1, 1.1, 1.2, 2, 2.1, 3 and 3.1 are complete. The backend includes
+health and authentication endpoints, ten tables through revision `0002` and
+credential-safe diagnostics. Milestone 4.1, Organization and Product Catalogue
+Management, is next and awaits design approval. [Current project status](docs/PROJECT_STATUS.md)
 
 ## Documentation
 
 | Document | Maintains |
 | --- | --- |
+| [Project status](docs/PROJECT_STATUS.md) | Current baseline, next milestone and handover |
 | [Updated project plan](docs/architecture/WasteWise_AI_Project_Plan_Updated.md) | Milestones, product scope and research roadmap |
 | [System architecture](docs/architecture/system-architecture.md) | Implemented system, target boundaries and deployment proposals |
 | [Backend architecture](docs/architecture/backend-architecture.md) | Layer dependencies, session lifecycle and transaction ownership |
@@ -208,7 +212,9 @@ uv run --locked uvicorn app.main:create_app --factory --reload
 - OpenAPI: <http://localhost:8000/openapi.json>
 - `GET /health/live`: `200 {"status":"alive"}`; no database query.
 - `GET /health/ready`: `200 {"status":"ready"}` after `SELECT 1`, or
-  `503 {"detail":"Database unavailable"}`. This checks connectivity, not schema version.
+  `503 {"detail":"Database unavailable"}`. This checks connectivity only.
+  Before production deployment, require a separate check that the deployed
+  application and database migration revision are compatible.
 
 Alternatively, inside WSL at the root:
 
@@ -238,7 +244,7 @@ should report `0002 (head)`. Add future model imports in `app/models/__init__.py
 using `alembic revision --autogenerate -m "description"` and review the result.
 Never use `create_all()` or edit applied revisions.
 
-The explicit guarded test CLI uses **only test configuration**:
+The explicit guarded test CLI connects to the **test database** for migrations:
 
 ```powershell
 uv run --locked alembic -x test=true current
@@ -246,10 +252,12 @@ uv run --locked alembic -x test=true upgrade head
 ```
 
 Test migrations require online identity checks; test offline mode is rejected.
-Integration fixtures and Alembic both verify actual database, login/current role,
-database ownership, role privileges and absence of development CONNECT access
-before migrations. All tests marked `integration` automatically require the guarded
-engine fixture. Alembic also rejects unguarded invocation under Pytest, including
+Integration fixtures and guarded Alembic load development configuration to
+verify isolation. On the test connection, they check actual database, login/current
+role, database ownership and role privileges, and verify that the restricted test
+role lacks `CONNECT` access to the development database. All tests marked
+`integration` automatically require the guarded engine fixture. Alembic also
+rejects unguarded invocation under Pytest, including
 subprocesses inheriting its test context. Future destructive test cleanup must call
 `verify_test_connection` immediately before operating. Foundation tests roll back
 their data, and the migration round trip checks that the test tables are empty
@@ -340,7 +348,11 @@ From `backend/`, after syncing dependencies, generate the API signing key once i
 uv run --locked python -c "import secrets; from dotenv import dotenv_values,set_key; p='../.env'; existing=dotenv_values(p).get('JWT_SECRET'); existing or set_key(p,'JWT_SECRET',secrets.token_urlsafe(32))"
 ```
 
-Keep the key consistent across API restarts. Database-only tools operate without it. Optional settings are JWT_ISSUER, JWT_AUDIENCE, ACCESS_TTL_SECONDS (900) and SESSION_TTL_SECONDS (604800).
+Keep the key consistent across API restarts. Database-only tools operate without it.
+Optional settings include `JWT_ISSUER` and `JWT_AUDIENCE`. `ACCESS_TTL_SECONDS`
+defaults to 900 seconds and accepts values from 1 to 900, up to
+`SESSION_TTL_SECONDS`, which defaults to 604800 seconds (7 days). An existing
+`ACCESS_TTL_SECONDS` setting above 900 must be lowered before the API can start.
 
 After applying migrations, a local operator can bootstrap an **empty installation** from an interactive terminal. Supply the real organization identity and administrator email in place of these example values.
 

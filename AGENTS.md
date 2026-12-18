@@ -5,13 +5,16 @@
 WasteWise AI is an intelligent food waste reduction platform for supermarkets. It combines batch-level inventory management, demand forecasting, waste prediction and inventory optimization.
 
 Use the [updated project plan](docs/architecture/WasteWise_AI_Project_Plan_Updated.md)
-for scope and milestone status. Use the [database schema](docs/architecture/database-schema.md)
+for scope and the [project status](docs/PROJECT_STATUS.md) for the current baseline,
+next milestone and handover. Use the [database schema](docs/architecture/database-schema.md)
 for implemented tables, the [backend architecture](docs/architecture/backend-architecture.md)
 for layer boundaries and the [system architecture](docs/architecture/system-architecture.md)
 for current and proposed components. Follow the [README](README.md) for setup.
 Verify planned features against code before describing them as implemented. Update the
 affected documentation with implementation changes and record significant decisions
-in the [ADR index](docs/decisions/README.md).
+in the [ADR index](docs/decisions/README.md). Update
+[PROJECT_STATUS.md](docs/PROJECT_STATUS.md) after each completed milestone with
+verified results, known limitations and the next milestone.
 
 ## Technology stack
 

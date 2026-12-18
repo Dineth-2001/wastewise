@@ -22,7 +22,9 @@ Login trims and lowercases email. Password verification preserves spaces and Uni
 
 Access tokens use PyJWT HS256 and a separate, random signing key of at least 32 bytes. The only accepted headers are alg=HS256 and typ=at+jwt. Required claims are canonical UUID strings sub and sid, configured issuer and single audience, and integer iat and exp. The validator checks signature, time, maximum lifetime and claim types. Each protected request joins the identified user and session and verifies ownership, active user, revocation and absolute expiry. Role assignments are read from PostgreSQL.
 
-Refresh secrets contain 32 random bytes encoded as unpadded base64url. Only the SHA-256 digest of that canonical text is stored. All refresh generations share the original absolute deadline (default seven days). Access tokens expire after at most 15 minutes and never after the session. An interval too short for an integer-second expiration is rejected.
+Refresh secrets contain 32 random bytes encoded as unpadded base64url. Only the SHA-256 digest of that canonical text is stored. All refresh generations share the original absolute deadline, which defaults to seven days (`SESSION_TTL_SECONDS=604800`). `ACCESS_TTL_SECONDS` defaults to 900 seconds (15 minutes), accepts 1–900 seconds, and must be no greater than the configured session lifetime. The session deadline can shorten an issued access token's lifetime. An interval too short for an integer-second expiration is rejected.
+
+Existing deployments with `ACCESS_TTL_SECONDS` above 900 must lower it before restarting the API. The JWT validator rejects previously issued access tokens whose encoded lifetime exceeds the new configured limit. A client with a valid refresh token can obtain a new pair within its existing session deadline.
 
 ```mermaid
 sequenceDiagram
@@ -67,7 +69,7 @@ The member role deliberately grants organization catalog lookup for store workfl
 
 ## Bootstrap and deployment boundary
 
-Run the operator CLI on a fresh installation. It locks both organizations and users, refuses if either contains data, and creates the organization, user and administrator membership in a single transaction. Password entry and confirmation require an interactive terminal. [Operator instructions](../../README.md#authentication-setup)
+Run the operator CLI on a fresh installation. It locks both organizations and users, refuses if either contains data, and creates the organization, user and administrator membership in a single transaction. Password entry and confirmation require an interactive terminal. Public organization creation and additional organization onboarding are deferred beyond Milestone 4.1. [Operator instructions](../../README.md#authentication-setup)
 
 Stolen bearer credentials can be used until expiration or revocation. A leaked signing key requires replacement on all API processes and an incident review of active sessions. Database-backed checks add a query cost and a database availability dependency. The local bootstrap blocklist and dummy verification do not prevent credential stuffing or resource exhaustion.
 

@@ -63,7 +63,7 @@ def test_jwt_contract(change: str) -> None:
         case "missing":
             del claims["sid"]
         case "long":
-            claims["exp"] += cfg.access_ttl_seconds
+            claims["exp"] = claims["iat"] + 901
         case "string_date":
             claims["exp"] = str(claims["exp"])
         case "boolean_date":
@@ -85,6 +85,33 @@ def test_no_issuance_past_session_expiry() -> None:
     now = datetime.now(UTC)
     with pytest.raises(AuthError):
         issue(AuthSettings(), uuid4(), uuid4(), now, now)
+
+
+def test_token_lifetime_defaults_and_maximum(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ACCESS_TTL_SECONDS", raising=False)
+    monkeypatch.delenv("SESSION_TTL_SECONDS", raising=False)
+    cfg = AuthSettings(_env_file=None)
+    assert cfg.access_ttl_seconds == 900
+    assert cfg.session_ttl_seconds == 604800
+
+    now = datetime.now(UTC)
+    uid, sid = uuid4(), uuid4()
+    token, ttl = issue(cfg, uid, sid, now, now + timedelta(days=7))
+    assert ttl == 900
+    assert decode(cfg, token) == (uid, sid)
+
+
+def test_access_lifetime_rejects_environment_override_above_maximum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ACCESS_TTL_SECONDS", "901")
+    with pytest.raises(ValidationError, match="access_ttl_seconds"):
+        AuthSettings(session_ttl_seconds=604800)
+
+
+def test_access_lifetime_cannot_exceed_session_lifetime() -> None:
+    with pytest.raises(ValidationError, match="Access lifetime exceeds session lifetime"):
+        AuthSettings(access_ttl_seconds=900, session_ttl_seconds=899)
 
 
 @pytest.mark.parametrize("weak", ["short", "A" * 43, "", "a" * 45])

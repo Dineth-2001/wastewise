@@ -67,7 +67,7 @@ Constraint names use the prefix `ck_<table>_`. The table lists their suffixes.
 | `organizations` | `name_nonblank` rejects blank names. `business_type` allows `supermarket`, `grocery_store`, `bakery`, `restaurant`, or `other`. `currency_code` requires three uppercase ASCII letters. |
 | `stores` | `name_nonblank` and `timezone_nonblank` reject blank values. `code_canonical` requires a nonempty, trimmed uppercase code. |
 | `users` | `full_name_nonblank` and `password_hash_nonblank` reject blank values. `email_canonical` requires `lower(btrim(email))`, a nonempty address and no whitespace. The canonical address is globally unique. |
-| `organization_memberships` | `role` allows `organization_admin`, `member`, or `analyst`. `member` establishes organization membership. The intended permission policy grants it no organization-wide operational permissions. |
+| `organization_memberships` | `role` allows `organization_admin`, `member`, or `analyst`. The application grants `member` `org.read` and `org.catalog.read`. Organization membership alone grants no individual store access. The [permission matrix](authentication.md#exact-permission-grants) defines all grants and the organization administrator override. |
 | `store_memberships` | `role` allows `store_manager`, `inventory_staff`, or `analyst`. A user needs membership in the store's organization. |
 | `categories` | `name_nonblank` rejects blank names. Names are unique per organization with exact matching. |
 | `products` | `name_nonblank` rejects blank names. `sku_canonical` requires a nonempty, trimmed uppercase SKU. `unit_of_measure` allows `each`, `kg`, `g`, `l`, `ml`, `pack`, or `box`. `positive_shelf_life` requires positive days when a default is supplied. |

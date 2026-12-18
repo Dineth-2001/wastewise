@@ -66,9 +66,10 @@ sequenceDiagram
     API->>Dep: Finalize dependency and close session
 ```
 
-Liveness returns 200 without requesting a session. Readiness checks connectivity
-and can succeed before Alembic reaches head. Session closure rolls back
-uncommitted work. The readiness path has no write transaction or commit.
+Liveness returns 200 without requesting a session. Readiness checks database
+connectivity only and can succeed before Alembic reaches head. Require a separate
+migration compatibility check before production deployment. Session closure
+rolls back uncommitted work. The readiness path has no write transaction or commit.
 Future mutation services should own a single transaction per use case, pass the
 same session to every repository, and commit or roll back the whole operation.
 Request teardown is a cleanup boundary. It does not substitute for commit.

@@ -25,7 +25,7 @@ class AuthSettings(BaseSettings):
     jwt_secret: SecretStr
     jwt_issuer: str = Field(default="wastewise", min_length=1)
     jwt_audience: str = Field(default="wastewise-api", min_length=1)
-    access_ttl_seconds: int = Field(default=900, ge=1, le=86400)
+    access_ttl_seconds: int = Field(default=900, ge=1, le=900)
     session_ttl_seconds: int = Field(default=604800, ge=1, le=31536000)
 
     @field_validator("jwt_secret")

@@ -47,9 +47,12 @@ emptiness under locks before downgrading within a test transaction.
 
 Alembic imports the shared model metadata and applies reviewed, versioned
 revisions through explicit commands. Ordinary CLI commands use development
-settings. Test execution requires `-x test=true` or a supplied connection and test
-configuration. The guard verifies the live connection before changes, rejects
-offline test mode and rejects unguarded Alembic execution under Pytest.
+settings. Guarded test execution uses the test database for migrations through
+`-x test=true` or an explicitly supplied test connection and test configuration.
+It also loads development configuration to verify isolation and checks on the
+test connection that the restricted test role lacks `CONNECT` access to the
+development database. The guard verifies the live connection before changes,
+rejects offline test mode and rejects unguarded Alembic execution under Pytest.
 Validate upgrade, downgrade and re-upgrade in the isolated database before
 applying a reviewed revision to development. [Alembic commands](../../README.md#alembic-and-timeouts)
 

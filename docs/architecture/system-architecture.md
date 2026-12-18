@@ -74,8 +74,10 @@ move long-running analysis outside the HTTP request without splitting the
 application into independent services. Operational records, public observations
 and simulations must retain distinct provenance.
 
-Production topology remains a proposal. Before deployment, review runtime and
-migration privileges, secret delivery, backup and recovery, observability and TLS.
+Production topology remains a proposal. Before production deployment, verify
+that the deployed application and database migration revision are compatible.
+The current readiness endpoint checks database connectivity only. Review runtime
+and migration privileges, secret delivery, backup and recovery, observability and TLS.
 Module boundaries keep related writes and deployment simple today. They rely on
 explicit in-process contracts, and synchronous database access uses worker
 capacity while queries are waiting. [Architecture decisions](../decisions/README.md)

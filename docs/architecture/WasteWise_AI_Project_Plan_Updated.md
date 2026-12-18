@@ -374,14 +374,21 @@ Unversioned health and versioned authentication routes are implemented. Business
 | Module | Endpoints (relative to prefix) |
 |---|---|
 | Authentication | POST /auth/login, /auth/refresh, /auth/logout, /auth/logout-all; GET /auth/me |
-| Organizations | GET/POST /organizations; GET/POST /stores; controlled onboarding and membership management |
+| Organizations | GET /organizations; GET/PATCH /organizations/{organization_id} for scoped retrieval and permitted updates |
+| Stores | GET/POST /stores, subject to the Milestone 4.1 scope and authorization design |
 | Products | GET/POST /categories, /products; GET/PATCH /products/{id}; GET/POST /stores/{id}/products; PATCH /store-products/{id} |
 | Procurement | GET/POST /suppliers; POST /supplier-products; GET/POST /purchase-orders; GET /purchase-orders/{id}; POST /purchase-orders/{id}/submit, /receive, /cancel |
 | Inventory | POST /inventory/receipts, /inventory/adjustments; GET /inventory/batches, /inventory/batches/{id}, /inventory/summary, /inventory/expiring, /inventory/movements |
 | Sales | GET/POST /sales; GET /sales/{id} |
 | Waste | GET/POST /waste-records |
 | Analytics | GET /analytics/overview, /daily-sales, /waste-trends, /waste-by-product, /expiry-summary, /inventory-value |
-| Health (unversioned) | GET /health/live; GET /health/ready (checks database connectivity) |
+| Health (unversioned) | GET /health/live; GET /health/ready (checks database connectivity only) |
+
+Milestone 4.1 defers public organization creation, public registration and
+additional organization onboarding. The fresh-install operator CLI remains the
+path for creating the initial organization and administrator. Membership
+administration scope is subject to design review. Before production deployment,
+verify migration compatibility separately from the current readiness endpoint.
 
 No generic stock quantity update endpoint. Use 409 for stock conflicts, 422 for invalid inputs, and appropriate 401/403 or scoped 404 responses for access failures.
 
@@ -504,6 +511,8 @@ Estimated 16 weeks part-time, subject to implementation and data availability. B
 
 ### Backend milestones (implement sequentially)
 
+See [project status](../PROJECT_STATUS.md) for the current verification baseline and handover.
+
 | Milestone | Status and deliverables |
 |---|---|
 | 1. Initialization | Complete. Python and uv, FastAPI, Compose, persistence tooling and health endpoints. |
@@ -512,7 +521,9 @@ Estimated 16 weeks part-time, subject to implementation and data availability. B
 | 2. Database foundation | Complete. Eight tables, tenant consistency and guarded migration round trip. |
 | 2.1. Architecture documentation | Complete. Architecture, schema, environment and ADR alignment. |
 | 3. Authentication and authorization | Implemented. Database-backed sessions, refresh rotation, scoped grants, administrator bootstrap and PostgreSQL concurrency tests. |
-| 4. Product and procurement | Product APIs, supplier catalog, purchase order state transitions and tests |
+| 3.1. Database diagnostic security correction | Complete. Sanitized database diagnostics and synthetic-credential regression tests. |
+| 4.1. Organization and Product Catalogue Management | Next. Review and approve the scope, endpoint contracts and permissions before implementation. Covers organization retrieval and permitted updates, stores, categories, products and store listings. Organization creation and additional onboarding are deferred. |
+| 4. Procurement (later increment) | Planned. Supplier catalog, purchase order state transitions and tests. |
 | 5. Inventory | Batches, ledger, receiving, adjustments, expiry queries, idempotency and reconciliation |
 | 6. Sales and waste | FEFO, atomic multi-item sales, waste recording, concurrent update and rollback tests |
 | 7. Analytics and data preparation | Operational metrics, source-labelled historical sales ingestion and demo data |
@@ -589,42 +600,6 @@ Build the full-stack application around these validated components. Defer Kubern
 Use the [README](../../README.md) for setup, [AGENTS.md](../../AGENTS.md) for
 implementation constraints and the [database schema](database-schema.md) for
 implemented persistence.
-
-### Milestone prompts
-
-Give Codex one prompt at a time. Review the diff, run tests and commit each accepted milestone before moving on.
-
-**Prompt 1 — Initialization**
-
-> Read AGENTS.md and the project plan. Implement milestone 1 only. Configure Python 3.12 with uv, FastAPI, synchronous SQLAlchemy, Psycopg 3, PostgreSQL Docker Compose, Alembic and Pydantic Settings. Add .env.example, .gitignore, health/live and health/ready endpoints, dependency-injected sessions, Ruff, mypy, Pytest and reproducible README instructions. Test health endpoints. Present the plan before coding and report actual checks afterwards. Do not implement domain models, auth or ML yet.
-
-**Prompt 2 — Database foundation**
-
-> Implement the first eight core tables in section 7 using typed SQLAlchemy models and Alembic. Enforce tenant consistency, constraints, indexes and restrictive deletion. Test against PostgreSQL and verify clean upgrade, downgrade and re-upgrade on a disposable database. Explain deviations before implementing them.
-
-**Prompt 3 — Authentication**
-
-> Phase A design was approved. Implement the authentication endpoints, session migration, tenant-aware role checks, fresh-install bootstrap and security tests. Preserve guarded database migrations and report executed checks.
-
-**Prompt 4 — Products and procurement**
-
-> Implement product/category/store-product APIs and supplier/catalog/purchase-order models and APIs. Validate tenant consistency and order state transitions. Coordinate receiving with the next inventory milestone; do not create stock without a ledger. Test constraints and permissions.
-
-**Prompt 5 — Inventory**
-
-> Implement batches and movement ledger, receiving (including partial PO receipts), adjustments, stock summaries, expiry queries and reusable FEFO selection. Add idempotency, locking and reconciliation. Defer sale/waste foreign keys until their tables exist. Test expiry boundaries, rollback, concurrency and authorization.
-
-**Prompt 6 — Sales and waste**
-
-> Implement sales, items, allocations and waste records, and add corresponding movement foreign keys. Allocate across batches atomically, lock deterministically, reject insufficient stock, preserve prices and costs, and enforce idempotency. Test multi-batch sales, concurrent sales, expired inventory, waste, duplicate requests and rollback.
-
-**Prompt 7 — Analytics and data preparation**
-
-> Implement operational analytics and source-labelled historical sales ingestion. Keep public daily observations and simulated inventory separate from actual operational records. Document metric definitions, missing data and reproducible demo seed data.
-
-**Prompt 8 — Quality and documentation**
-
-> Complete PostgreSQL integration tests, migration checks, Ruff/mypy, GitHub Actions, API documentation and ADRs. Report actual test results and unresolved issues. Do not deploy or implement ML without approval.
 
 ## 18. Backend acceptance tests and architectural decisions
 

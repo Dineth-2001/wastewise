@@ -23,4 +23,4 @@ Reconstructed from the project plan and current implementation. Explicit keys mo
 
 ## Consequences and trade-offs
 
-Queries must scope access explicitly. Relationship constraints leave the future permission matrix and request authorization open.
+Queries must scope access explicitly. The implemented authorization policy grants the `member` role `org.read` and `org.catalog.read`. Organization membership alone grants no individual store access. Store access requires an explicit store grant or the owning organization administrator's override. See the authoritative [permission matrix](../architecture/authentication.md#exact-permission-grants).
