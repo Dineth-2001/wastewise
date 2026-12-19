@@ -15,8 +15,9 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 | 2.1 — Architecture documentation and alignment | Current and planned architecture, schema reference and ADRs |
 | 3 — Authentication and authorization | Database-backed sessions, scoped permissions, operator bootstrap and Alembic revision `0002` |
 | 3.1 — Database diagnostic security correction | Sanitized connection, configuration and tooling failures with synthetic-credential regression tests |
+| 4.1 — Organization and Product Catalogue Management | Tenant-scoped organization, store and catalogue APIs, including listing reactivation, on the existing ten-table schema |
 
-**Next milestone** — 4.1, Organization and Product Catalogue Management. Design review is pending.
+**Next milestone** — 4.2, Procurement, subject to design review.
 
 ## 3. Current technology stack
 
@@ -29,6 +30,7 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 - **Tables** — Revision `0001` creates `organizations`, `stores`, `users`, `organization_memberships`, `store_memberships`, `categories`, `products` and `store_products`. Revision `0002` adds `auth_sessions` and `refresh_tokens`.
 - **Authentication and authorization** — Login, refresh, logout, logout-all and current-user endpoints. Argon2id protects passwords. Signed access tokens default to and are capped at 15 minutes. Rotating opaque refresh tokens use database-backed session checks and replay revocation. Authorization checks current organization and store grants. The member role deliberately grants `org.read` and `org.catalog.read`. Store access requires its own grant or the owning organization administrator’s override.
 - **Bootstrap and tenant isolation** — An interactive operator CLI creates the first organization and administrator only on an empty installation. Composite foreign keys enforce tenant consistency for related records. Application authorization and scoped queries enforce access.
+- **Organization and catalogue management** — Organizations support scoped reads and permitted updates. Stores, categories, products and store-product listings support scoped management and explicit deactivation. Listings can be reactivated under their original identity while their parents are active. [Catalogue API](architecture/catalogue-api.md)
 - **Test isolation and diagnostics** — PostgreSQL integration and migration tests require the explicit `wastewise_test` database and restricted role, verified before use. Database and signing settings are separate. Application and CLI boundaries sanitize database errors, and database parameter hiding and log controls limit credential exposure.
 
 ## 5. Current verification baseline
@@ -39,6 +41,8 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 
 **Executed on the pre-4.1 correction working tree.** The full suite passed **138 tests**, including the guarded PostgreSQL integration tests and three new access-token settings tests. The Starlette/httpx deprecation warning remains. Ruff lint and format checks and strict mypy passed across **54 Python files**. Read-only Alembic checks reported `0002 (head)` for both development and the guarded test database. Internal Markdown links and the Git diff were checked.
 
+**Executed for Milestone 4.1.** The full suite passed **169 tests** with one existing Starlette/httpx deprecation warning. Ruff lint and formatting and strict mypy passed across **66 Python files**, and the uv lockfile check passed. Both PostgreSQL 17 databases reported `0002 (head)` and no Alembic upgrade operations. Each contained exactly the ten application tables with the expected named check constraints. OpenAPI describes 24 management operations across 15 paths. Internal documentation links, diff whitespace, and credential-pattern checks passed.
+
 ## 6. Important architectural constraints
 
 - Services own business transaction boundaries. Repositories issue queries and locks without committing. Keep HTTP concerns in routes and validation in schemas. [Backend architecture](architecture/backend-architecture.md)
@@ -48,14 +52,15 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 
 ## 7. Remaining limitations and technical debt
 
-- **Approval gate** — Milestone 4.1 requires a reviewed and approved design before implementation. No other Milestone 4.1 blocker was identified in this handover.
+- **Catalogue write throughput** — Management writes to one organization serialize on its row. Later inventory, sales and waste work needs its own lock design. Store, category and product reactivation remain deferred. [Catalogue write serialization](decisions/018-catalogue-write-serialization.md)
 - **Public deployment prerequisites** — HTTPS, browser cookie transport and CSRF protections, rate and request-size limits, compromised-password screening and Argon2 load testing, secure account recovery, audit logging, session retention cleanup, signing-key rotation and least-privilege database roles. The current bearer/JSON transport serves local development and API clients. [Deployment boundary](architecture/authentication.md#bootstrap-and-deployment-boundary)
 - **Migration compatibility** — `/health/ready` verifies database connectivity only. Verify compatibility between the deployed application and the database migration revision before production deployment. [Backend architecture](architecture/backend-architecture.md#request-lifecycle-and-transaction-ownership)
 - **Non-blocking development limitations** — The development database still uses the local superuser. The optional API image build remains unverified. The Starlette/httpx warning remains. Debugger locals, container environment inspection and server or proxy logs sit outside application diagnostic controls. [Development environment](architecture/development-environment.md)
+- **Timezone verification** — The Windows backend resolved representative IANA keys with the locked dependency. Direct Linux and container runtime checks were unavailable in this execution environment. The API base image recipe includes system timezone data and the store validation tests exercise representative keys on future runners. [Catalogue API](architecture/catalogue-api.md#request-and-response-fields)
 
 ## 8. Next milestone
 
-Milestone 4.1 covers organization retrieval and permitted updates, store management, and the organization product catalogue, including categories, products and store-product listings. Public organization creation and additional organization onboarding are deferred. The operator CLI remains the path for fresh-install bootstrap. Review how to reuse the existing foundation models and scoped permissions. The design must settle endpoint contracts, role access, activation and deactivation behavior, pagination and validation, and whether membership administration needs a separate increment. Supplier and purchase-order workflows remain later procurement work. Obtain approval for the detailed design before starting implementation.
+Milestone 4.2 covers procurement, including supplier catalogue management and purchase-order workflows. Review how they will integrate with the current scoped catalogue, before designing the later stock receipt and movement workflows. Public organization creation, additional onboarding and membership administration remain deferred. The operator CLI remains the path for fresh-install bootstrap.
 
 ## 9. Documentation map
 
@@ -66,6 +71,7 @@ Milestone 4.1 covers organization retrieval and permitted updates, store managem
 | [Backend architecture](architecture/backend-architecture.md) | Layer responsibilities, session lifecycle and transaction ownership |
 | [Database schema](architecture/database-schema.md) | Implemented tables, constraints, indexes and relationships |
 | [Authentication and authorization](architecture/authentication.md) | Session lifecycle, API contract, role matrix and deployment requirements |
+| [Catalogue API](architecture/catalogue-api.md) | Milestone 4.1 contracts, pagination, scoped writes and lifecycle rules |
 | [Development environment](architecture/development-environment.md) and [README](../README.md) | Database safety, local setup and verification commands |
 | [ADR index](decisions/README.md) | Accepted decisions and reserved identifiers |
 
@@ -73,4 +79,4 @@ Milestone 4.1 covers organization retrieval and permitted updates, store managem
 
 1. Read [AGENTS.md](../AGENTS.md), this status document, the project plan and the architecture references above. Inspect the actual models, authorization dependencies, service transaction boundaries, migration history and PostgreSQL test guards before proposing the design.
 2. Check `git status --short --branch` and `git log -1 --oneline` for the current checkout. Use the recorded snapshots above to identify the commit that was inspected and the Milestone 3.1 implementation checkpoint.
-3. Use the README for local setup and verification. Check PostgreSQL availability and the guarded test connection before rerunning integration tests. Report fresh results separately from the baseline above. Begin with the Milestone 4.1 design review and record verified outcomes here after each completed milestone.
+3. Use the README for local setup and verification. Check PostgreSQL availability and the guarded test connection before rerunning integration tests. Report fresh results separately from earlier baselines. Begin the next milestone with its design review and record verified outcomes here after each completed milestone.

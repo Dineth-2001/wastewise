@@ -128,7 +128,7 @@ Start with FastAPI and PostgreSQL in Docker Compose. Use synchronous route handl
 
 ## 4. System architecture
 
-The implemented backend is a layered modular monolith with health and authentication endpoints, eight foundation tables and two authentication tables. The [system architecture](system-architecture.md) covers
+The implemented backend is a layered modular monolith with health, authentication and catalogue management endpoints, eight foundation tables and two authentication tables. The [system architecture](system-architecture.md) covers
 the running system, local topology and planned production architecture. The
 [backend architecture](backend-architecture.md) defines the current request path
 and dependency and transaction conventions. The [development environment](development-environment.md)
@@ -369,14 +369,13 @@ WHERE current_quantity > 0 AND status = 'available';
 
 ### 7.7 REST API contract
 
-Unversioned health and versioned authentication routes are implemented. Business endpoints are planned under `/api/v1`. Use resource-level authorization, pagination, filters, stable sorting, consistent errors and OpenAPI documentation.
+Unversioned health and versioned authentication and catalogue management routes are implemented. Further business endpoints are planned under `/api/v1`. The [catalogue API](catalogue-api.md) records the management contracts and shared conventions.
 
 | Module | Endpoints (relative to prefix) |
 |---|---|
 | Authentication | POST /auth/login, /auth/refresh, /auth/logout, /auth/logout-all; GET /auth/me |
-| Organizations | GET /organizations; GET/PATCH /organizations/{organization_id} for scoped retrieval and permitted updates |
-| Stores | GET/POST /stores, subject to the Milestone 4.1 scope and authorization design |
-| Products | GET/POST /categories, /products; GET/PATCH /products/{id}; GET/POST /stores/{id}/products; PATCH /store-products/{id} |
+| Organizations | GET /organizations; GET/PATCH /organizations/{org_id} |
+| Stores and catalogue | Scoped stores, categories, products and store-product listings under /organizations/{org_id}, with explicit deactivation and listing reactivation. See the [catalogue endpoint matrix](catalogue-api.md#endpoints). |
 | Procurement | GET/POST /suppliers; POST /supplier-products; GET/POST /purchase-orders; GET /purchase-orders/{id}; POST /purchase-orders/{id}/submit, /receive, /cancel |
 | Inventory | POST /inventory/receipts, /inventory/adjustments; GET /inventory/batches, /inventory/batches/{id}, /inventory/summary, /inventory/expiring, /inventory/movements |
 | Sales | GET/POST /sales; GET /sales/{id} |
@@ -387,7 +386,7 @@ Unversioned health and versioned authentication routes are implemented. Business
 Milestone 4.1 defers public organization creation, public registration and
 additional organization onboarding. The fresh-install operator CLI remains the
 path for creating the initial organization and administrator. Membership
-administration scope is subject to design review. Before production deployment,
+administration is deferred. Before production deployment,
 verify migration compatibility separately from the current readiness endpoint.
 
 No generic stock quantity update endpoint. Use 409 for stock conflicts, 422 for invalid inputs, and appropriate 401/403 or scoped 404 responses for access failures.
@@ -522,8 +521,8 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 | 2.1. Architecture documentation | Complete. Architecture, schema, environment and ADR alignment. |
 | 3. Authentication and authorization | Implemented. Database-backed sessions, refresh rotation, scoped grants, administrator bootstrap and PostgreSQL concurrency tests. |
 | 3.1. Database diagnostic security correction | Complete. Sanitized database diagnostics and synthetic-credential regression tests. |
-| 4.1. Organization and Product Catalogue Management | Next. Review and approve the scope, endpoint contracts and permissions before implementation. Covers organization retrieval and permitted updates, stores, categories, products and store listings. Organization creation and additional onboarding are deferred. |
-| 4. Procurement (later increment) | Planned. Supplier catalog, purchase order state transitions and tests. |
+| 4.1. Organization and Product Catalogue Management | Implemented. Scoped organization retrieval and permitted updates, stores, categories, products and store listings. Organization creation and additional onboarding are deferred. |
+| 4.2. Procurement | Planned. Supplier catalog, purchase order state transitions and tests. |
 | 5. Inventory | Batches, ledger, receiving, adjustments, expiry queries, idempotency and reconciliation |
 | 6. Sales and waste | FEFO, atomic multi-item sales, waste recording, concurrent update and rollback tests |
 | 7. Analytics and data preparation | Operational metrics, source-labelled historical sales ingestion and demo data |

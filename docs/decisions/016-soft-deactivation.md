@@ -23,4 +23,4 @@ Reconstructed from the project plan and current implementation. Existing referen
 
 ## Consequences and trade-offs
 
-Future services must account for inactive parents. The database can delete unreferenced rows. Membership history needs a separate design if required.
+Catalogue management accounts for inactive parents and preserves stored descendant flags on retirement. The database can delete unreferenced rows. Membership history needs a separate design if required. [Catalogue lifecycle](../architecture/catalogue-api.md#lifecycle-and-effective-availability)

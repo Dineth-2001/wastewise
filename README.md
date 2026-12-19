@@ -5,10 +5,9 @@ inventory, demand forecasting and inventory optimization.
 
 ## Current status
 
-Milestones 1, 1.1, 1.2, 2, 2.1, 3 and 3.1 are complete. The backend includes
-health and authentication endpoints, ten tables through revision `0002` and
-credential-safe diagnostics. Milestone 4.1, Organization and Product Catalogue
-Management, is next and awaits design approval. [Current project status](docs/PROJECT_STATUS.md)
+Milestone 4.1 adds tenant-scoped organization, store, category, product and
+store-product management. The backend uses ten application tables through
+revision `0002`. [Current project status](docs/PROJECT_STATUS.md)
 
 ## Documentation
 
@@ -20,6 +19,7 @@ Management, is next and awaits design approval. [Current project status](docs/PR
 | [Backend architecture](docs/architecture/backend-architecture.md) | Layer dependencies, session lifecycle and transaction ownership |
 | [Database schema](docs/architecture/database-schema.md) | Authoritative implemented tables, constraints and indexes |
 | [Authentication](docs/architecture/authentication.md) | API contract, permission matrix, bootstrap and production requirements |
+| [Catalogue API](docs/architecture/catalogue-api.md) | Management endpoints, validation, pagination, lifecycle and scoped transactions |
 | [Development environment](docs/architecture/development-environment.md) | Host/container boundaries and database safeguards |
 | [ADR index](docs/decisions/README.md) | Accepted architectural decisions and reserved IDs |
 
@@ -61,7 +61,7 @@ docker-compose.yml
 
 Synchronous HTTP handlers run blocking queries in FastAPI worker threads. Each
 request receives an injected session; closing it rolls back uncommitted work.
-Authentication services own their explicit commits; business services will own their use-case transactions. Lifespan creates the engine/session factory
+Authentication and catalogue services own their use-case transactions. Lifespan creates the engine/session factory
 and disposes the engine on shutdown. Startup does not require a healthy database.
 
 ## Prerequisites
@@ -210,6 +210,8 @@ uv run --locked uvicorn app.main:create_app --factory --reload
 
 - Swagger UI: <http://localhost:8000/docs>
 - OpenAPI: <http://localhost:8000/openapi.json>
+- Organization and catalogue routes use `/api/v1/organizations`. See the contract
+  for permissions, decimal strings and inactive-resource inspection. [Catalogue API](docs/architecture/catalogue-api.md)
 - `GET /health/live`: `200 {"status":"alive"}`; no database query.
 - `GET /health/ready`: `200 {"status":"ready"}` after `SELECT 1`, or
   `503 {"detail":"Database unavailable"}`. This checks connectivity only.

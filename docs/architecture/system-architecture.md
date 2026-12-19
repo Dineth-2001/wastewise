@@ -7,23 +7,22 @@ model. The roadmap adds batch operations, forecasting and decision support in st
 
 ## Implemented system
 
-FastAPI exposes unversioned liveness and database readiness endpoints, five authentication routes and framework
-documentation. PostgreSQL holds eight foundation tables and two authentication tables at revision `0002`. Requests and business modules share one backend process boundary, and
+FastAPI exposes unversioned liveness and database readiness endpoints, five authentication routes,
+and organization, store and catalogue management routes. PostgreSQL holds eight foundation tables and two authentication tables at revision `0002`. Requests and business modules share one backend process boundary, and
 SQLAlchemy uses synchronous Psycopg connections. Alembic applies schema changes as
 a separate command. [Backend architecture](backend-architecture.md) ·
 [Implemented schema](database-schema.md)
 
 ```mermaid
 flowchart LR
-    Client["HTTP caller"] -->|"Health, auth or API docs"| API["FastAPI application"]
-    API -->|"Readiness, session transactions and scoped grants"| DB[("PostgreSQL 17")]
+    Client["HTTP caller"] -->|"Health, auth or catalogue requests"| API["FastAPI application"]
+    API -->|"Readiness, session transactions and scoped catalogue operations"| DB[("PostgreSQL 17")]
     Migration["Alembic command"] -->|"Versioned schema changes"| DB
 ```
 
 The application owns the HTTP boundary. PostgreSQL enforces relational constraints,
 including consistency within an organization. Those constraints do not authorize a
-caller. The application checks session state and scoped grants on protected routes. The [authentication architecture](authentication.md) defines these checks. There are currently no operational CRUD, inventory, sales or
-waste endpoints.
+caller. The application checks session state and scoped grants on protected routes. The [authentication architecture](authentication.md) defines these checks. Milestone 4.1 manages organizational and catalogue master data. Inventory, sales and waste operations remain planned. [Catalogue API](catalogue-api.md)
 
 ## Local development
 
@@ -52,7 +51,7 @@ flowchart LR
 
 | Status | Components |
 | --- | --- |
-| Implemented foundation | FastAPI health and authentication APIs, database-backed sessions and scoped role checks, synchronous SQLAlchemy, PostgreSQL and Alembic |
+| Implemented foundation | FastAPI health, authentication and catalogue management APIs, database-backed sessions and scoped role checks, synchronous SQLAlchemy, PostgreSQL and Alembic |
 | Planned application capabilities | Batch inventory, procurement, sales, waste, analytics and a React dashboard |
 | Planned analytical work | Retail demand forecasting, inventory simulation, waste prediction, optimization and evaluation against baselines |
 | Conditional proposals | Redis and Celery for scheduling when required, MLflow and artifact storage for model lifecycle, and AWS hosting. The roadmap mentions EC2/S3 as candidates and RDS as optional. |

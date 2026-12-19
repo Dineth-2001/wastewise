@@ -1,14 +1,15 @@
 # Backend architecture
 
-The backend is a layered modular monolith. Health and authentication routes share the request session dependency. Ten SQLAlchemy models establish persistence, and future business
-modules will use the same layer boundaries. [Schema reference](database-schema.md)
+The backend is a layered modular monolith. Health, authentication and catalogue
+routes share the request session dependency. Ten SQLAlchemy models establish
+persistence. [Schema reference](database-schema.md)
 
 | Layer | Implemented today | Convention for business modules |
 | --- | --- | --- |
-| `api/` | Health routes and the `get_session` dependency. The v1 router serves authentication and provides scope dependencies. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
-| `schemas/` | Health, credential input, token and profile contracts. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
-| `services/` | Readiness, login, refresh rotation, revocation, scoped permission and profile lookup. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
-| `repositories/` | Readiness executes `SELECT 1`. Authentication queries locate token families and lock current rows. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
+| `api/` | Health routes, session dependency, and v1 authentication and catalogue routers. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
+| `schemas/` | Health, authentication and catalogue contracts, including paged responses. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
+| `services/` | Readiness, authentication, current scope checks and catalogue management transactions. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
+| `repositories/` | Readiness check, authentication lookups and locks, scoped catalogue lookups and page queries. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
 | `models/` | Ten typed SQLAlchemy mappings registered with shared metadata. | Represent persistent entities and database constraints. |
 | `db/` | Declarative base, engine, session factory and test database guards. | Supply persistence infrastructure to the application and tooling. |
 | `core/` | Separate database and signing settings, password hashing and JWT validation. | Maintain shared configuration and infrastructure policy. |
@@ -33,9 +34,8 @@ Solid edges show implemented composition, call or metadata dependencies. The
 readiness repository uses its injected session directly. Domain queries may use
 models, and services may use model or application types as needed. Lower layers
 should remain independent of HTTP routes, request objects and response mapping.
-Business endpoints should call services rather than putting transactions in routes
-or scattering them across repositories. Authentication services currently own
-login, rotation and revocation commits. Repository functions issue queries and locks.
+Business endpoints call services for transactions. Authentication and catalogue
+services own their writes. Repository functions issue queries and locks.
 Request session closure rolls back outstanding work after a failure.
 
 ## Request lifecycle and transaction ownership
@@ -96,11 +96,18 @@ sequenceDiagram
 
 ## Errors, testing and authorization
 
-Readiness returns a generic 503 when its query fails. Auth exception handlers map credential, scope and input errors to sanitized responses. SQLAlchemy exceptions map to a generic 503.
+Readiness returns a generic 503 when its query fails. The API sanitizes
+credentials, scope, validation and database errors. Recognized transient
+database errors return 503 and unexpected failures return 500. Catalogue services
+translate allowlisted PostgreSQL integrity failures after rollback. [Catalogue API](catalogue-api.md#error-responses)
 
 Unit tests override the session dependency or mock database infrastructure.
 PostgreSQL tests cover readiness, privileges, constraints, rollback and the guarded
 migration round trip. Authentication tests exercise replay, transaction races, session expiry and current tenant grants.
 [Test database safeguards](development-environment.md#test-database-and-migrations)
 
-Protected routes use the bearer and current-user dependencies. Future business routes can attach require_org or require_store and must constrain their queries to the same scope. See the [authentication architecture](authentication.md).
+Protected routes use the bearer and current-user dependencies. Catalogue services
+verify tenant scope in queries, recheck authorization in mutation transactions,
+and retrieve page rows and their total from one authorized relation. The catalogue
+management lock applies to these writes and has its own throughput trade-off.
+[Authentication architecture](authentication.md) · [Catalogue write serialization](../decisions/018-catalogue-write-serialization.md)
