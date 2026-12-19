@@ -100,6 +100,14 @@ class PurchaseOrder(ProcurementRecord, Base):
     __tablename__ = "purchase_orders"
     __table_args__ = (
         UniqueConstraint(
+            "organization_id",
+            "store_id",
+            "supplier_id",
+            "id",
+            "currency_code",
+            name="uq_purchase_orders_receipt_currency",
+        ),
+        UniqueConstraint(
             "organization_id", "store_id", "supplier_id", "id", name="uq_purchase_orders_scope_id"
         ),
         UniqueConstraint("store_id", "order_number", name="uq_purchase_orders_store_number"),

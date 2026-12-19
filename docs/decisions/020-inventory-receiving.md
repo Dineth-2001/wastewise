@@ -29,3 +29,8 @@ All catalogue retirement paths check positive physical stock independently of ex
 ## Consequences
 
 Independent orders can progress with different users. The existing exclusive user and session locks can serialize operations from the same user. Same-order writes wait while the receipt is assembling and validating. Bound each request to keep the transaction short. Future adjustment, inventory depletion or receiving from a different source needs its own design. Keep receipt references and foreign keys required until an approved source model exists. [Inventory API](../architecture/inventory-api.md) · [Catalogue locking](018-catalogue-write-serialization.md) · [Procurement locking](019-procurement-locking.md)
+
+Milestone 5.2 implements the receipt-source extension approved in
+[ADR-021](021-inventory-operations.md). Opening stock has no procurement
+references and shares the opening RECEIVE movement type. Procurement references
+remain mandatory for purchase-order receipts and their batches.

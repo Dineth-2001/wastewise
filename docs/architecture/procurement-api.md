@@ -33,7 +33,7 @@ PATCH requires at least one allowed field. An omitted value retains its stored v
 
 Lists follow the [catalogue pagination conventions](catalogue-api.md#pagination-and-search). They support limit and offset, order, an allowlisted sort, and literal case-insensitive q search up to 200 characters. Repeated scalar parameters return 422. Supplier search matches names. Supplier products and eligible products search product names and SKUs. Orders search order numbers and filter by status, supplier_id, delivery_from, and delivery_to. Orders default to created_at descending and also support order_number, ordered_at, and expected_delivery_date sorting. UUIDs break ties. Page rows and totals come from the same authorized relation.
 
-Order detail accepts limit (default 20, maximum 100) and offset on the nested items page. One statement retrieves the header, item count, exact aggregate total, item page, and each listed item's received_quantity and outstanding_quantity. Items are ordered by created_at and UUID. Received quantities derive from immutable batch quantities. The monetary total always covers every item. A page beyond the end has empty items and the complete count and total.
+Order detail accepts limit (default 20, maximum 100) and offset on the nested items page. One statement retrieves the header, item count, exact aggregate total, item page, and each listed item's received_quantity and outstanding_quantity. Items are ordered by created_at and UUID. Received quantities derive from immutable batch quantities. Opening stock is separately sourced and contributes no order progress or procurement activity. The monetary total always covers every item. A page beyond the end has empty items and the complete count and total.
 
 ## Orders and prices
 

@@ -120,4 +120,7 @@ total, and item page in one statement. [Procurement API](procurement-api.md) · 
 Receiving locks the purchase order before reading cumulative receipts, writing
 batches and opening movements, and advancing the order. The receipt itself is
 the durable idempotency result. The shared organization lock coordinates with
-catalogue retirement. [Inventory API](inventory-api.md) · [Receiving ADR](../decisions/020-inventory-receiving.md)
+catalogue retirement. Operational inventory uses the same shared organization lock
+and takes an exclusive scoped batch lock for corrections and transitions. Cached
+quantity, movement, status event and replay data commit as one transaction where
+applicable. [Inventory operations](../decisions/021-inventory-operations.md) [Inventory API](inventory-api.md) · [Receiving ADR](../decisions/020-inventory-receiving.md)

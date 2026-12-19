@@ -1,6 +1,6 @@
-# Inventory receiving and history API
+# Inventory API
 
-Milestone 5.1 records purchase-order deliveries and exposes batch stock and movement history. All operations use the existing bearer authorization and versioned store scope. S below means /api/v1/organizations/{org_id}/stores/{store_id}. [Permission matrix](authentication.md#exact-permission-grants)
+The API records purchase-order deliveries and opening stock, supports batch corrections and status changes, and exposes history and operational reports. All operations use the existing bearer authorization and versioned store scope. S below means /api/v1/organizations/{org_id}/stores/{store_id}. [Permission matrix](authentication.md#exact-permission-grants)
 
 | Endpoint | Permission | Success |
 | --- | --- | --- |
@@ -47,8 +47,109 @@ Timestamp bounds require an explicit offset and use inclusive from and exclusive
 
 Dates use strict YYYY-MM-DD. Perishables require an actual expiry date. Manufacture cannot follow the store-local receipt date. Expiry cannot precede manufacture or the store-local receipt date. The expiry date itself is valid through the end of that local calendar day. Each read response uses one reference instant for expiry classification. Expiry does not change physical stock, batch status or ledger rows. This date-only business policy is not a food-safety guarantee.
 
+## Opening stock
+
+POST S/inventory/opening-stock requires store.inventory.adjust and one Idempotency-Key.
+It returns 201 for new stock and 200 for an identical replay, with the receipt and its
+Location. Send required notes, optional delivery_reference, and items grouped by distinct
+store_product_id. Each batch takes batch_number, positive decimal-string quantity, explicit
+decimal-string unit_cost, cost_origin (documented or estimated), and optional manufactured_date
+and expiry_date. Explicit zero cost is accepted. Documented is a user-declared classification
+without independent documentary verification. The organization currency is snapshotted.
+The same limits as purchase receiving apply, including 256 KiB, 50 groups, at most 20 batches
+per group and 100 total. Organization, store, listing, product and category must be active.
+Count-based units require whole quantities and perishables require an actual expiry date.
+Manufacture cannot follow the local recording date and expiry cannot precede manufacture.
+Opening stock can already be expired, retains its true dates, and cannot be sold while expired.
+
+The receipt and batches have source_type=opening_stock, null procurement fields, and a
+RECEIVE movement for every batch. Batch histories expose acquisition_cost_origin.
+Purchase-order receipt history has source_type=purchase_order. The purchase-order receive
+response and its fingerprint remain compatible. Source-specific receipt idempotency scopes
+include organization, store and actor. Different keys or actors can independently duplicate
+the same physical stock. Opening stock is excluded from order progress and procurement
+activity. Future demand or replenishment models must exclude it from those inputs.
+
+## Adjustments and status history
+
+POST S/inventory/batches/{batch_id}/adjustments requires store.inventory.adjust and one
+Idempotency-Key. Send signed decimal-string quantity_delta, decimal-string
+expected_current_quantity, reason and notes. Reasons are stock_count_correction,
+data_entry_error, unexplained_discrepancy and other. Zero and nonfinite deltas and fractional
+count-unit deltas are rejected. Adjustment movements use ADJUSTMENT_IN or ADJUSTMENT_OUT.
+The result includes before and after quantities, movement, reason, actor, time and resulting
+status. New requests return 201 and identical retries return 200. The historical result
+survives later changes, closure and listing retirement with current access to the active store.
+
+The locked batch balance must equal the expected quantity, or the API returns 409.
+Intervening operations that restore the same quantity satisfy this guard (the ABA limitation).
+The result must fit the supported nonnegative balance range. Corrections can affect quarantined
+or expired stock under active parents without changing quarantine or expiry classification.
+At zero, the batch closes permanently and a zero_balance status event records the transition.
+Verified later discoveries use opening stock under a new batch identity. Known disposal belongs
+to the dedicated waste workflow planned in Milestone 6.
+
+POST S/inventory/batches/{batch_id}/quarantine and /release require store.inventory.adjust,
+one Idempotency-Key and notes. Quarantine accepts quality_hold, safety_hold, inventory_review
+and other, including for expired positive stock. Release accepts hold_resolved and rejects a
+transition on expired stock. Success returns 200 with batch_id, resulting_status, changed and
+the original event when present. Already being in the requested positive-stock state is a
+successful no-op. Changed and unchanged results are durable. After an opposite transition or
+closure an identical authorized retry returns the original result. Scope includes organization,
+store, actor and operation, so quarantine and release can independently use the same key.
+Conflicting use within one operation returns 409. These records have no automatic expiration.
+Adjustments and lifecycle operations have a streamed 16 KiB body limit.
+
+GET S/inventory/batches/{batch_id}/status-history requires store.inventory.read. List events
+newest first by per-batch sequence using limit and offset. Events record status, reason, notes,
+actor and timestamps. There is no initial event. Quantity-free status transitions do not add
+ledger movements. Retired-store access requires include_inactive_store=true plus org.manage.
+The ordinary receipt, batch and movement histories retain their existing permissions and
+accept source_type filtering on their lists.
+
+## Operational reports
+
+GET S/inventory/summary and GET S/inventory/expiring require store.inventory.read. They return
+one reference_at instant, local_date and window_days, with default 7 and allowed 0 through 90.
+Both require an active store. Pagination defaults to 20 and caps at 100. Each response uses a
+single statement for rows, totals and classifications.
+
+Summary returns one row per listing, including operational zero-stock listings and anomalous
+inactive catalogue listings with positive stock. Filter by product_id or store_product_id,
+search product name or SKU with q and sort by product_name, sku or earliest_sellable_expiry_date.
+Physical quantity counts all positive balances. Sellable requires positive, available,
+unexpired stock and an active organization, store, listing, product and category. Expired and
+quarantined quantities can overlap. Near-expiry is the sellable quantity due from today through
+the inclusive window end. Active batch count includes positive available and quarantined
+batches. Earliest sellable expiry omits undated batches. Quantities retain the listing unit.
+Valuations are grouped by snapshotted receipt currency and cover physical, sellable and expired
+stock. Each is calculated as the exact sum of balance times historical acquisition cost and
+rounded once to four decimal places, half up. Zero-stock listings return no currency groups.
+There is no currency conversion or use of a selling price.
+
+Expiry lists positive balances in view=window (today through the inclusive window end),
+view=expired, or view=non_expiring. Filter by product_id, store_product_id or status
+(available or quarantined). Each row includes classification, sellability, signed
+days_until_expiry (null when undated), quantity and acquisition value in its receipt currency.
+Order is expiry ascending with nulls last, then receipt instant and UUID ascending.
+Expiry leaves balances and status untouched. Acquisition value measures cost.
+The date-only rule provides no food-safety guarantee.
+
+GET S/inventory/reconciliation requires store.inventory.adjust and an active store. Filter by
+batch_id or store_product_id and pass after_batch_id to continue. Each page inspects at most
+limit batches (default 20, max 100), ordered by UUID. Return scanned_count, next_after_batch_id
+and items with the cached and ledger quantities, cached minus ledger difference, opening count,
+and issues. Issues include balance_mismatch, missing_opening, opening_quantity_mismatch and
+invalid_lifecycle for inconsistent zero/closed state. mismatch_only may return an empty page
+with a continuation. The bound is on candidate batches, and their associated movement rows
+can be numerous. Reconciliation detects ledger invariant violations and never changes data.
+
+The reusable FEFO query uses the same sellable eligibility with an explicit store-local date.
+It orders by expiry ascending with nulls last, receipt instant and UUID. It provides read-only
+selection for future work.
+
 ## Boundaries and errors
 
-Positive physical stock blocks retiring a store, listing, product or category even when expired or quarantined. Milestone 5.1 has no stock deduction workflow. Later inventory, sales and waste operations must use the ledger and cached balance together. Opening stock needs a separate source design and may require a migration for explicit receipt-source semantics. Partial-order closure, returns and receipt reversals are deferred.
+Positive physical stock blocks retiring a store, listing, product or category even when expired or quarantined. Sales allocation, waste recording, partial-order closure, returns and receipt reversals are deferred.
 
 The sanitized error envelope exposes a code and message. Over-receiving, invalid order state and idempotency conflicts use 409; invalid values use 422. Missing and invisible scopes have the same 404. Recognized transient database errors return 503; unexpected failures return a generic 500. [Database constraints](database-schema.md#inventory-tables) · [Receiving transaction decision](../decisions/020-inventory-receiving.md)

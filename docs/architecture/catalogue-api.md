@@ -78,6 +78,12 @@ Retired-store inventory history has its own read-only opt-in.
 
 API errors use a detail object with code and message. An invalid session returns 401. A visible scope with insufficient permission returns 403. Missing and invisible resources return the same 404. Recognized lifecycle and uniqueness conflicts return 409. Invalid inputs and invalid merged thresholds return 422. Recognized connection, pool, or transient database failures return 503. Unexpected database failures, including unknown integrity constraints, and unexpected internal failures return a generic 500. Responses omit the original inputs, exceptions, SQL, and database diagnostics.
 
+Opening stock and corrections participate in the shared organization lock. Positive physical
+stock blocks retirement even when expired or quarantined. A correction to zero can remove
+this blocker, and outstanding purchase orders are checked independently. Inventory reporting
+requires an active store, with explicit administrative history access after retirement.
+[Inventory operations](inventory-api.md)
+
 ## Persistence and concurrency
 
 Scoped repositories use bound SQLAlchemy expressions. Resource queries include the path organization, and store-listing queries also include the path store. Scope and authorization checks use active account, session, organization and, where applicable, store state. The service is responsible for committing or rolling back the request transaction. Expected PostgreSQL integrity errors are translated by SQLSTATE and constraint name after rollback.

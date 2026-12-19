@@ -89,6 +89,9 @@ class StoreProduct(Base):
     __tablename__ = "store_products"
     __table_args__ = (
         UniqueConstraint(
+            "organization_id", "store_id", "id", name="uq_store_products_inventory_scope"
+        ),
+        UniqueConstraint(
             "organization_id",
             "store_id",
             "product_id",

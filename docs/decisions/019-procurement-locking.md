@@ -28,3 +28,6 @@ The shared organization lock conflicts with the exclusive lock used by catalogue
 Different authorized users can mutate independent orders in the same organization concurrently, including orders for the same supplier when neither changes shared configuration. Exclusive user and session locks still serialize writes from the same user. Catalogue operations can wait behind procurement, so keep transactions short.
 
 Receiving and cancellation coordinate on the same order header. Receiving uses frozen costs and skips supplier and supplier-product locks. Submitted costs and terms remain valid after supplier-product retirement. Database maintenance must coordinate with these application lifecycle rules. [Receiving locking](020-inventory-receiving.md) · [Catalogue locking](018-catalogue-write-serialization.md) · [Procurement API](../architecture/procurement-api.md)
+
+Milestone 5.2 opening stock uses no purchase-order or supplier locks and never
+contributes to order progress. [Inventory operations](021-inventory-operations.md)

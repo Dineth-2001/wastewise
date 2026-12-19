@@ -8,8 +8,8 @@ model. The roadmap adds batch operations, forecasting and decision support in st
 ## Implemented system
 
 FastAPI exposes unversioned liveness and database readiness endpoints, five authentication routes,
-and organization, catalogue, procurement and inventory routes. PostgreSQL holds seventeen
-application tables at revision `0004`. Requests and business modules share one backend process boundary, and
+and organization, catalogue, procurement and inventory routes. PostgreSQL holds nineteen
+application tables at revision `0005`. Requests and business modules share one backend process boundary, and
 SQLAlchemy uses synchronous Psycopg connections. Alembic applies schema changes as
 a separate command. [Backend architecture](backend-architecture.md) ·
 [Implemented schema](database-schema.md)
@@ -23,7 +23,7 @@ flowchart LR
 
 The application owns the HTTP boundary. PostgreSQL enforces relational constraints,
 including consistency within an organization. Those constraints do not authorize a
-caller. The application checks session state and scoped grants on protected routes. The [authentication architecture](authentication.md) defines these checks. Inventory receiving links submitted order lines to physical batches and their opening ledger movements. Adjustments, sales and waste operations remain planned. [Catalogue API](catalogue-api.md) · [Procurement API](procurement-api.md) · [Inventory API](inventory-api.md)
+caller. The application checks session state and scoped grants on protected routes. The [authentication architecture](authentication.md) defines these checks. Inventory receiving links submitted order lines to physical batches and their opening ledger movements. Inventory operations support opening stock, stock adjustments, quarantine, release, and operational reports. Sales and waste operations remain planned. [Catalogue API](catalogue-api.md) · [Procurement API](procurement-api.md) · [Inventory API](inventory-api.md)
 
 ## Local development
 
@@ -53,7 +53,7 @@ flowchart LR
 | Status | Components |
 | --- | --- |
 | Implemented foundation | Health, authentication, catalogue management, procurement and inventory receiving APIs with database-backed sessions and scoped role checks |
-| Planned application capabilities | Stock adjustments, quarantine, sales, waste, analytics and a React dashboard |
+| Planned application capabilities | Sales, waste, analytics and a React dashboard |
 | Planned analytical work | Retail demand forecasting, inventory simulation, waste prediction, optimization and evaluation against baselines |
 | Conditional proposals | Redis and Celery for scheduling when required, MLflow and artifact storage for model lifecycle, and AWS hosting. The roadmap mentions EC2/S3 as candidates and RDS as optional. |
 

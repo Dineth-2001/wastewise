@@ -1,7 +1,13 @@
 """Register the domain models with Alembic's shared metadata."""
 
 from app.models.auth import AuthSession, RefreshToken
-from app.models.inventory import InventoryBatch, InventoryMovement, InventoryReceipt
+from app.models.inventory import (
+    InventoryBatch,
+    InventoryBatchLifecycleRequest,
+    InventoryBatchStatusEvent,
+    InventoryMovement,
+    InventoryReceipt,
+)
 from app.models.organization import Organization, Store
 from app.models.procurement import PurchaseOrder, PurchaseOrderItem, Supplier, SupplierProduct
 from app.models.product import Category, Product, StoreProduct
@@ -12,6 +18,8 @@ __all__ = [
     "RefreshToken",
     "Category",
     "InventoryBatch",
+    "InventoryBatchLifecycleRequest",
+    "InventoryBatchStatusEvent",
     "InventoryMovement",
     "InventoryReceipt",
     "Organization",

@@ -2,6 +2,7 @@ import hashlib
 import json
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -9,24 +10,50 @@ from sqlalchemy import ColumnElement, true
 from sqlalchemy.orm import Session
 
 from app.core.security import AuthSettings
-from app.models import InventoryBatch, InventoryMovement, InventoryReceipt, Store
+from app.models import (
+    InventoryBatch,
+    InventoryBatchLifecycleRequest,
+    InventoryBatchStatusEvent,
+    InventoryMovement,
+    InventoryReceipt,
+    Product,
+    Store,
+)
 from app.repositories import inventory as repo
-from app.repositories import organizations
+from app.repositories import inventory_reports, organizations
 from app.repositories import procurement as orders
 from app.schemas.catalogue import Page
 from app.schemas.inventory import (
     AcceptedBatch,
+    AdjustmentAccepted,
+    AdjustmentCreate,
     BatchCreate,
     BatchesQuery,
+    BatchHistory,
     BatchResponse,
+    ExpiringBatch,
+    ExpiringQuery,
+    InventoryReceiptResponse,
+    InventoryReport,
+    LifecycleOperation,
+    LifecycleResponse,
     MovementResponse,
     MovementsQuery,
+    OpeningStockAccepted,
+    OpeningStockCreate,
+    QuarantineCreate,
     ReceiptAccepted,
     ReceiptCreate,
     ReceiptDetail,
     ReceiptDetailQuery,
-    ReceiptResponse,
     ReceiptsQuery,
+    ReconciliationQuery,
+    ReconciliationResponse,
+    ReleaseCreate,
+    StatusEventResponse,
+    StatusHistoryQuery,
+    SummaryListing,
+    SummaryQuery,
 )
 from app.services.auth import authenticated
 from app.services.authorization import ORG, STORE_ALL, ScopeHidden
@@ -62,7 +89,9 @@ def local_date(instant: datetime, timezone: str) -> date:
     return instant.astimezone(ZoneInfo(timezone)).date()
 
 
-def validate_batch(batch: BatchCreate, unit: str, perishable: bool, today: date) -> None:
+def validate_batch(
+    batch: BatchCreate, unit: str, perishable: bool, today: date, *, opening_stock: bool = False
+) -> None:
     if not whole_unit(unit, batch.quantity):
         raise CatalogueError(
             422, "invalid_receipt_quantity", "Count-based batches require whole quantities"
@@ -76,7 +105,7 @@ def validate_batch(batch: BatchCreate, unit: str, perishable: bool, today: date)
             raise CatalogueError(
                 422, "expiry_required", "Perishable products require an expiry date"
             )
-    elif batch.expiry_date < today or (
+    elif (not opening_stock and batch.expiry_date < today) or (
         batch.manufactured_date is not None and batch.expiry_date < batch.manufactured_date
     ):
         raise CatalogueError(
@@ -169,6 +198,8 @@ def receive(
             store_id=store_id,
             purchase_order_id=order.id,
             supplier_id=order.supplier_id,
+            source_type="purchase_order",
+            currency_code=order.currency_code,
             received_by=access.user_id,
             received_at=now,
             delivery_reference=body.delivery_reference,
@@ -199,6 +230,8 @@ def receive(
                         store_id=store_id,
                         purchase_order_id=order.id,
                         purchase_order_item_id=line.id,
+                        source_type="purchase_order",
+                        acquisition_cost_origin="purchase_order",
                         store_product_id=line.store_product_id,
                         receipt_id=receipt.id,
                         batch_number=batch.batch_number,
@@ -258,12 +291,12 @@ def list_receipts(
     org_id: UUID,
     store_id: UUID,
     query: ReceiptsQuery,
-) -> Page[ReceiptResponse]:
+) -> Page[InventoryReceiptResponse]:
     _, visible = read_scope(db, user_id, org_id, store_id, query.include_inactive_store)
     rows, total = repo.receipt_page(db, org_id, store_id, query, visible)
     return page(
         [
-            response(ReceiptResponse, row, currency_code=currency, batch_count=count)
+            response(InventoryReceiptResponse, row, currency_code=currency, batch_count=count)
             for row, currency, count in rows
         ],
         total,
@@ -337,3 +370,396 @@ def list_movements(
     _, visible = read_scope(db, user_id, org_id, store_id, query.include_inactive_store)
     rows, total = repo.movement_page(db, org_id, store_id, query, visible)
     return page([MovementResponse.model_validate(row) for row in rows], total, query)
+
+
+MAX_BALANCE = Decimal("99999999999.999")
+
+
+def operation_fingerprint(version: int, operation: str, *fields: object) -> bytes:
+    if version != 1:
+        raise RuntimeError("Unsupported inventory operation fingerprint version")
+    data = (operation, version, *fields)
+    return hashlib.sha256(
+        json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode()
+    ).digest()
+
+
+def opening_fingerprint(body: OpeningStockCreate, version: int = FINGERPRINT_VERSION) -> bytes:
+    items = [
+        (
+            str(item.store_product_id),
+            sorted(
+                (
+                    batch.batch_number,
+                    format(batch.quantity, ".3f"),
+                    format(batch.unit_cost, ".4f"),
+                    batch.cost_origin,
+                    batch.manufactured_date.isoformat() if batch.manufactured_date else "",
+                    batch.expiry_date.isoformat() if batch.expiry_date else "",
+                )
+                for batch in item.batches
+            ),
+        )
+        for item in sorted(body.items, key=lambda group: group.store_product_id)
+    ]
+    return operation_fingerprint(
+        version, "inventory.opening_stock", body.delivery_reference, body.notes, items
+    )
+
+
+def same_fingerprint(stored: bytes | None, supplied: bytes) -> None:
+    if stored != supplied:
+        raise Conflict(
+            "idempotency_conflict", "This idempotency key was used for a different request"
+        )
+
+
+def operational_product(products: dict[UUID, tuple[Product, bool]], listing_id: UUID) -> Product:
+    product, active = found(products.get(listing_id))
+    if not active:
+        raise Conflict(
+            "inactive_inventory_resource", "Inventory requires an active listing and catalogue"
+        )
+    return product
+
+
+def opening_accepted(db: Session, receipt: InventoryReceipt) -> OpeningStockAccepted:
+    rows = repo.receipt_detail(
+        db,
+        receipt.organization_id,
+        receipt.store_id,
+        receipt.id,
+        true(),
+        ReceiptDetailQuery(limit=100),
+    )
+    row, currency, count, _ = rows[0]
+    return response(
+        OpeningStockAccepted,
+        row,
+        currency_code=currency,
+        batch_count=count,
+        batches=[
+            BatchHistory.model_validate(batch) for _, _, _, batch in rows if batch is not None
+        ],
+    )
+
+
+def opening_stock(
+    db: Session,
+    cfg: AuthSettings,
+    token: str,
+    org_id: UUID,
+    store_id: UUID,
+    key: str,
+    body: OpeningStockCreate,
+) -> tuple[OpeningStockAccepted, bool]:
+    with mutation(db, cfg, token, org_id, store_id, organization_lock="shared") as access:
+        store = access.visible_store(organizations.store(db, org_id, store_id))
+        access.require_store("store.inventory.adjust")
+        existing = repo.existing_receipt(db, org_id, store_id, access.user_id, key, "opening_stock")
+        if existing is not None:
+            same_fingerprint(
+                existing.request_fingerprint,
+                opening_fingerprint(body, existing.fingerprint_version),
+            )
+            return opening_accepted(db, existing), True
+        products = repo.listing_products(
+            db, org_id, store_id, {item.store_product_id for item in body.items}
+        )
+        now = orders.clock(db)
+        today = local_date(now, store.timezone)
+        receipt = InventoryReceipt(
+            id=uuid4(),
+            organization_id=org_id,
+            store_id=store_id,
+            source_type="opening_stock",
+            currency_code=access.organization.currency_code,
+            received_at=now,
+            received_by=access.user_id,
+            delivery_reference=body.delivery_reference,
+            notes=body.notes,
+            idempotency_key=key,
+            request_fingerprint=opening_fingerprint(body),
+            fingerprint_version=FINGERPRINT_VERSION,
+        )
+        batches = []
+        for item in body.items:
+            product = operational_product(products, item.store_product_id)
+            for batch in item.batches:
+                validate_batch(
+                    batch, product.unit_of_measure, product.is_perishable, today, opening_stock=True
+                )
+                batches.append(
+                    InventoryBatch(
+                        organization_id=org_id,
+                        store_id=store_id,
+                        receipt_id=receipt.id,
+                        source_type="opening_stock",
+                        store_product_id=item.store_product_id,
+                        acquisition_cost_origin=batch.cost_origin,
+                        batch_number=batch.batch_number,
+                        initial_quantity=batch.quantity,
+                        current_quantity=batch.quantity,
+                        unit_cost=batch.unit_cost,
+                        received_at=now,
+                        manufactured_date=batch.manufactured_date,
+                        expiry_date=batch.expiry_date,
+                    )
+                )
+        db.add(receipt)
+        db.flush()
+        write_batches(db, receipt, batches)
+        return opening_accepted(db, receipt), False
+
+
+def change_status(
+    db: Session,
+    batch: InventoryBatch,
+    status: str,
+    reason: str,
+    notes: str | None,
+    actor: UUID,
+    now: datetime,
+) -> InventoryBatchStatusEvent:
+    event = InventoryBatchStatusEvent(
+        id=uuid4(),
+        organization_id=batch.organization_id,
+        store_id=batch.store_id,
+        batch_id=batch.id,
+        sequence=repo.next_status_sequence(db, batch),
+        previous_status=batch.status,
+        new_status=status,
+        reason=reason,
+        notes=notes,
+        performed_by=actor,
+        occurred_at=now,
+    )
+    batch.status = status
+    batch.updated_at = now
+    db.add(event)
+    return event
+
+
+def adjustment_fingerprint(
+    batch_id: UUID, body: AdjustmentCreate, version: int = FINGERPRINT_VERSION
+) -> bytes:
+    return operation_fingerprint(
+        version,
+        "inventory.adjustment",
+        str(batch_id),
+        format(body.quantity_delta, ".3f"),
+        format(body.expected_current_quantity, ".3f"),
+        body.reason,
+        body.notes,
+    )
+
+
+def adjust(
+    db: Session,
+    cfg: AuthSettings,
+    token: str,
+    org_id: UUID,
+    store_id: UUID,
+    batch_id: UUID,
+    key: str,
+    body: AdjustmentCreate,
+) -> tuple[AdjustmentAccepted, bool]:
+    with mutation(db, cfg, token, org_id, store_id, organization_lock="shared") as access:
+        access.visible_store(organizations.store(db, org_id, store_id))
+        access.require_store("store.inventory.adjust")
+        batch = found(repo.lock_batch(db, org_id, store_id, batch_id))
+        authenticated(db, cfg, token)
+        existing = repo.existing_adjustment(db, org_id, store_id, access.user_id, key)
+        if existing is not None:
+            if existing.fingerprint_version is None:
+                raise RuntimeError("Adjustment has no fingerprint version")
+            same_fingerprint(
+                existing.request_fingerprint,
+                adjustment_fingerprint(batch_id, body, existing.fingerprint_version),
+            )
+            return AdjustmentAccepted.model_validate(existing), True
+
+        products = repo.listing_products(db, org_id, store_id, {batch.store_product_id})
+        product = operational_product(products, batch.store_product_id)
+        if batch.status == "closed":
+            raise Conflict("invalid_batch_transition", "Closed batches cannot be adjusted")
+        before = batch.current_quantity
+        if body.expected_current_quantity != before:
+            raise Conflict("stale_inventory_balance", "The current batch quantity has changed")
+        delta = body.quantity_delta
+        if not whole_unit(product.unit_of_measure, delta):
+            raise CatalogueError(
+                422, "invalid_adjustment_quantity", "Count-based batches require whole quantities"
+            )
+        after = before + delta
+        if after < 0:
+            raise Conflict("insufficient_physical_stock", "Adjustment exceeds physical stock")
+        if after > MAX_BALANCE:
+            raise Conflict("inventory_quantity_limit", "Adjustment exceeds the supported balance")
+        now = orders.clock(db)
+        batch.current_quantity = after
+        batch.updated_at = now
+        if after == 0:
+            change_status(db, batch, "closed", "zero_balance", None, access.user_id, now)
+        movement = InventoryMovement(
+            organization_id=org_id,
+            store_id=store_id,
+            batch_id=batch.id,
+            movement_type="ADJUSTMENT_IN" if delta > 0 else "ADJUSTMENT_OUT",
+            quantity_delta=delta,
+            quantity_before=before,
+            quantity_after=after,
+            status_after=batch.status,
+            reason=body.reason,
+            notes=body.notes,
+            performed_by=access.user_id,
+            occurred_at=now,
+            idempotency_key=key,
+            request_fingerprint=adjustment_fingerprint(batch_id, body),
+            fingerprint_version=FINGERPRINT_VERSION,
+        )
+        db.add(movement)
+        db.flush()
+        return AdjustmentAccepted.model_validate(movement), False
+
+
+def lifecycle_result(db: Session, request: InventoryBatchLifecycleRequest) -> LifecycleResponse:
+    event = (
+        db.get(InventoryBatchStatusEvent, request.status_event_id)
+        if request.status_event_id
+        else None
+    )
+    return response(
+        LifecycleResponse, request, changed=request.status_event_id is not None, event=event
+    )
+
+
+def lifecycle(
+    db: Session,
+    cfg: AuthSettings,
+    token: str,
+    org_id: UUID,
+    store_id: UUID,
+    batch_id: UUID,
+    operation: LifecycleOperation,
+    key: str,
+    body: QuarantineCreate | ReleaseCreate,
+) -> LifecycleResponse:
+    previous: Literal["available", "quarantined"] = (
+        "available" if operation == "quarantine" else "quarantined"
+    )
+    resulting: Literal["available", "quarantined"] = (
+        "quarantined" if operation == "quarantine" else "available"
+    )
+    with mutation(db, cfg, token, org_id, store_id, organization_lock="shared") as access:
+        store = access.visible_store(organizations.store(db, org_id, store_id))
+        access.require_store("store.inventory.adjust")
+        batch = found(repo.lock_batch(db, org_id, store_id, batch_id))
+        authenticated(db, cfg, token)
+        existing = repo.existing_lifecycle(db, org_id, store_id, access.user_id, operation, key)
+        version = existing.fingerprint_version if existing else FINGERPRINT_VERSION
+        request_hash = operation_fingerprint(
+            version, operation, str(org_id), str(store_id), str(batch_id), body.reason, body.notes
+        )
+        if existing is not None:
+            same_fingerprint(existing.request_fingerprint, request_hash)
+            return lifecycle_result(db, existing)
+
+        products = repo.listing_products(db, org_id, store_id, {batch.store_product_id})
+        operational_product(products, batch.store_product_id)
+        if batch.status not in {previous, resulting} or batch.current_quantity <= 0:
+            raise Conflict("invalid_batch_transition", "The batch cannot make this transition")
+        now = orders.clock(db)
+        if (
+            operation == "release"
+            and batch.expiry_date is not None
+            and batch.expiry_date < local_date(now, store.timezone)
+        ):
+            raise Conflict("invalid_batch_transition", "Expired stock cannot be released")
+        event = None
+        if batch.status != resulting:
+            event = change_status(
+                db, batch, resulting, body.reason, body.notes, access.user_id, now
+            )
+            db.flush()
+        recorded = InventoryBatchLifecycleRequest(
+            organization_id=org_id,
+            store_id=store_id,
+            batch_id=batch.id,
+            performed_by=access.user_id,
+            operation=operation,
+            idempotency_key=key,
+            request_fingerprint=request_hash,
+            fingerprint_version=version,
+            resulting_status=resulting,
+            event_previous_status=previous,
+            status_event_id=event.id if event else None,
+        )
+        db.add(recorded)
+        db.flush()
+        return lifecycle_result(db, recorded)
+
+
+def status_history(
+    db: Session,
+    user_id: UUID,
+    org_id: UUID,
+    store_id: UUID,
+    batch_id: UUID,
+    query: StatusHistoryQuery,
+) -> Page[StatusEventResponse]:
+    _, visible = read_scope(db, user_id, org_id, store_id, query.include_inactive_store)
+    found(repo.batch_detail(db, org_id, store_id, batch_id, visible))
+    events, total = repo.status_events(db, org_id, store_id, batch_id, visible, query)
+    return Page(
+        items=[StatusEventResponse.model_validate(event) for event in events],
+        total=total,
+        limit=query.limit,
+        offset=query.offset,
+    )
+
+
+def summary(
+    db: Session, user_id: UUID, org_id: UUID, store_id: UUID, query: SummaryQuery
+) -> InventoryReport[SummaryListing]:
+    store, visible = read_scope(db, user_id, org_id, store_id, False)
+    now = orders.clock(db)
+    today = local_date(now, store.timezone)
+    items, total = inventory_reports.summary(db, org_id, store_id, visible, today, query)
+    return InventoryReport[SummaryListing](
+        items=items,
+        total=total,
+        limit=query.limit,
+        offset=query.offset,
+        reference_at=now,
+        local_date=today,
+        window_days=query.window_days,
+    )
+
+
+def expiring(
+    db: Session, user_id: UUID, org_id: UUID, store_id: UUID, query: ExpiringQuery
+) -> InventoryReport[ExpiringBatch]:
+    store, visible = read_scope(db, user_id, org_id, store_id, False)
+    now = orders.clock(db)
+    today = local_date(now, store.timezone)
+    items, total = inventory_reports.expiring(db, org_id, store_id, visible, today, query)
+    return InventoryReport[ExpiringBatch](
+        items=items,
+        total=total,
+        limit=query.limit,
+        offset=query.offset,
+        reference_at=now,
+        local_date=today,
+        window_days=query.window_days,
+    )
+
+
+def reconciliation(
+    db: Session, user_id: UUID, org_id: UUID, store_id: UUID, query: ReconciliationQuery
+) -> ReconciliationResponse:
+    access = scope(db, user_id, org_id, store_id)
+    access.visible_store(organizations.store(db, org_id, store_id))
+    access.require_store("store.inventory.adjust")
+    visible = store_visibility(org_id, store_id, user_id, "store.inventory.adjust")
+    return inventory_reports.reconciliation(db, org_id, store_id, visible, query)

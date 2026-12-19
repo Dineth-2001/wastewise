@@ -20,6 +20,7 @@ pytestmark = pytest.mark.integration
 
 PROCUREMENT = {"suppliers", "supplier_products", "purchase_orders", "purchase_order_items"}
 INVENTORY = {"inventory_receipts", "inventory_batches", "inventory_movements"}
+OPERATIONS = {"inventory_batch_status_events", "inventory_batch_lifecycle_requests"}
 RECEIVING_KEY = "uq_purchase_order_items_receiving_scope"
 
 
@@ -32,11 +33,16 @@ def lock_empty(connection: Connection, names: set[str]) -> None:
 def compare_revision_0003(connection: Connection) -> None:
     metadata = MetaData()
     for table in Base.metadata.sorted_tables:
-        if table.name not in INVENTORY:
+        if table.name not in INVENTORY | OPERATIONS:
             table.to_metadata(metadata)
-    item = metadata.tables["purchase_order_items"]
-    constraint = next(value for value in item.constraints if value.name == RECEIVING_KEY)
-    item.constraints.remove(constraint)
+    for table_name, constraint_name in (
+        ("purchase_order_items", RECEIVING_KEY),
+        ("purchase_orders", "uq_purchase_orders_receipt_currency"),
+        ("store_products", "uq_store_products_inventory_scope"),
+    ):
+        table = metadata.tables[table_name]
+        constraint = next(value for value in table.constraints if value.name == constraint_name)
+        table.constraints.remove(constraint)
     assert (
         compare_metadata(
             MigrationContext.configure(connection, opts={"compare_type": True}), metadata
@@ -57,14 +63,14 @@ def test_initial_migration_round_trip(
         def assert_revision(connection: Connection, revision: str) -> None:
             inspector = inspect(connection)
             auth_tables = {"auth_sessions", "refresh_tokens"}
-            expected_tables = tables if revision == "0004" else tables - INVENTORY
+            expected_tables = tables if revision == "0005" else tables - INVENTORY - OPERATIONS
             if revision in {"0001", "0002"}:
                 expected_tables -= PROCUREMENT
             if revision == "0001":
                 expected_tables -= auth_tables
             assert expected_tables <= set(inspector.get_table_names())
             assert MigrationContext.configure(connection).get_current_revision() == revision
-            if revision == "0004":
+            if revision == "0005":
                 command.check(config)
             else:
                 assert INVENTORY.isdisjoint(inspector.get_table_names())
@@ -84,7 +90,7 @@ def test_initial_migration_round_trip(
                 } == expected
 
         command.upgrade(config, "head")
-        assert_revision(connection, "0004")
+        assert_revision(connection, "0005")
         for name in sorted(tables):
             # Hold the lock through the downgrade so the preflight cannot race with inserts.
             connection.execute(text(f'LOCK TABLE "{name}" IN ACCESS EXCLUSIVE MODE'))
@@ -174,7 +180,7 @@ def test_procurement_migration_round_trip(
         def assert_schema(installed: bool) -> None:
             inspector = inspect(connection)
             actual = set(inspector.get_table_names()) - {"alembic_version"}
-            assert actual == set(Base.metadata.tables) - INVENTORY - (
+            assert actual == set(Base.metadata.tables) - INVENTORY - OPERATIONS - (
                 set() if installed else PROCUREMENT
             )
             names = {key["name"] for key in inspector.get_unique_constraints("store_products")}
@@ -289,7 +295,9 @@ def test_inventory_migration_round_trip(
         def verify(installed: bool) -> None:
             inspector = inspect(connection)
             actual = set(inspector.get_table_names()) - {"alembic_version"}
-            assert actual == set(Base.metadata.tables) - (set() if installed else INVENTORY)
+            assert actual == set(Base.metadata.tables) - OPERATIONS - (
+                set() if installed else INVENTORY
+            )
             assert MigrationContext.configure(connection).get_current_revision() == (
                 "0004" if installed else "0003"
             )
@@ -309,14 +317,59 @@ def test_inventory_migration_round_trip(
             if installed:
                 for name in INVENTORY:
                     model = Base.metadata.tables[name]
+                    indexes = {i.name for i in model.indexes} - {
+                        "ix_inventory_batches_fefo",
+                        "uq_inventory_movements_adjustment_key",
+                    }
                     assert {
                         index["name"]
                         for index in inspector.get_indexes(name)
                         if not index.get("duplicates_constraint")
-                    } == {i.name for i in model.indexes}
-                    assert {check["name"] for check in inspector.get_check_constraints(name)} == {
+                    } == indexes
+                    checks = {
                         str(c.name) for c in model.constraints if isinstance(c, CheckConstraint)
                     }
+                    checks -= {
+                        "ck_inventory_receipts_source",
+                        "ck_inventory_receipts_currency",
+                        "ck_inventory_batches_source",
+                        "ck_inventory_movements_adjustment_fields",
+                    }
+                    checks |= {
+                        "inventory_receipts": {"ck_inventory_receipts_order_status_after"},
+                        "inventory_batches": set(),
+                        "inventory_movements": {"ck_inventory_movements_type"},
+                    }[name]
+                    assert {
+                        check["name"] for check in inspector.get_check_constraints(name)
+                    } == checks
+                    expected_fks = {
+                        (
+                            str(fk.name),
+                            tuple(fk.column_keys),
+                            tuple(e.column.name for e in fk.elements),
+                            fk.ondelete,
+                            fk.onupdate,
+                        )
+                        for fk in model.foreign_key_constraints
+                        if fk.name
+                        not in {
+                            "fk_inventory_receipts_store",
+                            "fk_inventory_batches_listing",
+                            "fk_inventory_batches_source_receipt",
+                            "fk_inventory_receipts_order",
+                        }
+                    }
+                    if name == "inventory_receipts":
+                        expected_fks.add(
+                            (
+                                "fk_inventory_receipts_order",
+                                ("organization_id", "store_id", "supplier_id", "purchase_order_id"),
+                                ("organization_id", "store_id", "supplier_id", "id"),
+                                "RESTRICT",
+                                "RESTRICT",
+                            )
+                        )
                     assert {
                         (
                             str(fk["name"]),
@@ -326,17 +379,7 @@ def test_inventory_migration_round_trip(
                             fk["options"].get("onupdate"),
                         )
                         for fk in inspector.get_foreign_keys(name)
-                    } == {
-                        (
-                            str(fk.name),
-                            tuple(fk.column_keys),
-                            tuple(e.column.name for e in fk.elements),
-                            fk.ondelete,
-                            fk.onupdate,
-                        )
-                        for fk in model.foreign_key_constraints
-                    }
-                command.check(config)
+                    } == expected_fks
             else:
                 compare_revision_0003(connection)
 

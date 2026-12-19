@@ -128,7 +128,7 @@ Start with FastAPI and PostgreSQL in Docker Compose. Use synchronous route handl
 
 ## 4. System architecture
 
-The implemented backend is a layered modular monolith with health, authentication, catalogue, procurement and inventory endpoints and seventeen application tables. The [system architecture](system-architecture.md) covers
+The implemented backend is a layered modular monolith with health, authentication, catalogue, procurement and inventory endpoints and nineteen application tables. The [system architecture](system-architecture.md) covers
 the running system, local topology and planned production architecture. The
 [backend architecture](backend-architecture.md) defines the current request path
 and dependency and transaction conventions. The [development environment](development-environment.md)
@@ -521,7 +521,7 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 | 4.1. Organization and Product Catalogue Management | Implemented. Scoped organization retrieval and permitted updates, stores, categories, products and store listings. Organization creation and additional onboarding are deferred. |
 | 4.2. Procurement | Implemented. Supplier management, scoped purchasing terms, internal orders and term snapshots. |
 | 5.1. Inventory foundation and receiving | Implemented. Purchase-order receiving, batch balances, opening ledger movements, receipt idempotency and scoped reads. |
-| 5.2. Inventory operations | Planned. Adjustments, quarantine, expiry queries, summaries and reconciliation. |
+| 5.2. Inventory operations | Implemented in code and revision 0005. Opening stock, adjustments, quarantine and release, history, expiry, summary and valuation, reconciliation and reusable FEFO selection. |
 | 6. Sales and waste | FEFO, atomic multi-item sales, waste recording, concurrent update and rollback tests |
 | 7. Analytics and data preparation | Operational metrics, source-labelled historical sales ingestion and demo data |
 | 8. Quality and documentation | CI, full integration suite, migration checks, ADRs, API and setup documentation |
@@ -631,7 +631,7 @@ and Docker-based local development.
 ### Open
 
 - Confirm production hosting, database runtime privileges and operational requirements before deployment.
-- The first eight core tables have an implemented schema. The remaining core and supporting tables still need migration design and validation.
+- The operational schema through revision 0005 includes nineteen application tables. Sales, waste and analytical tables still need migration design and validation.
 - Define expiry-label semantics, local sale cutoff, storage-capacity units, product unit conversion and stock adjustment policies before optimization or live use.
 - Review browser cookie transport, CSRF, account recovery, onboarding and deployment safeguards before exposing authentication publicly.
 - FEFO is an allocation policy; actual batch-level sales may require explicit scanned batch identifiers in a real pilot.

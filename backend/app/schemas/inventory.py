@@ -14,7 +14,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.schemas.catalogue import Page, PageQuery, RequestModel, trimmed
+from app.schemas.catalogue import Page, PageQuery, Price, Quantity, RequestModel, quantity, trimmed
 from app.schemas.procurement import DeliveryDate, PositiveQuantity
 
 KEY_PATTERN = r"^[A-Za-z0-9._~-]{1,128}$"
@@ -33,6 +33,14 @@ DeliveryReference = Annotated[
 ]
 Notes = Annotated[str, AfterValidator(receipt_text), Field(min_length=1, max_length=2000)]
 BatchStatus = Literal["available", "quarantined", "closed"]
+ReceiptSource = Literal["purchase_order", "opening_stock"]
+CostOrigin = Literal["purchase_order", "documented", "estimated"]
+MovementType = Literal["RECEIVE", "ADJUSTMENT_IN", "ADJUSTMENT_OUT"]
+AdjustmentReason = Literal[
+    "stock_count_correction", "data_entry_error", "unexplained_discrepancy", "other"
+]
+QuarantineReason = Literal["quality_hold", "safety_hold", "inventory_review", "other"]
+LifecycleOperation = Literal["quarantine", "release"]
 
 
 def timestamp(value: object) -> datetime:
@@ -101,10 +109,12 @@ class ReceivedQuery(InventoryQuery):
 
 
 class ReceiptsQuery(ReceivedQuery):
+    source_type: ReceiptSource | None = None
     sort: Literal["received_at"] = "received_at"
 
 
 class BatchFilters(InventoryQuery):
+    source_type: ReceiptSource | None = None
     receipt_id: UUID | None = None
     product_id: UUID | None = None
 
@@ -126,7 +136,7 @@ class BatchesQuery(ReceivedQuery, BatchFilters):
 class MovementsQuery(BatchFilters):
     sort: Literal["occurred_at"] = "occurred_at"
     batch_id: UUID | None = None
-    movement_type: Literal["RECEIVE"] | None = None
+    movement_type: MovementType | None = None
     occurred_from: Timestamp | None = None
     occurred_to: Timestamp | None = None
 
@@ -145,22 +155,23 @@ class InventoryRecord(BaseModel):
     created_at: datetime
 
 
-class ReceiptResponse(InventoryRecord):
-    purchase_order_id: UUID
-    supplier_id: UUID
+class ReceiptFields(InventoryRecord):
     received_by: UUID
     received_at: datetime
     delivery_reference: str | None
     notes: str | None
     currency_code: str
-    order_status_after: Literal["partially_received", "received"]
     batch_count: int
 
 
-class AcceptedBatch(InventoryRecord):
-    store_product_id: UUID
+class ReceiptResponse(ReceiptFields):
     purchase_order_id: UUID
-    purchase_order_item_id: UUID
+    supplier_id: UUID
+    order_status_after: Literal["partially_received", "received"]
+
+
+class BatchFields(InventoryRecord):
+    store_product_id: UUID
     receipt_id: UUID
     batch_number: str
     initial_quantity: Decimal
@@ -178,11 +189,30 @@ class AcceptedBatch(InventoryRecord):
         return format(value, ".4f")
 
 
+class AcceptedBatch(BatchFields):
+    purchase_order_id: UUID
+    purchase_order_item_id: UUID
+
+
 class ReceiptAccepted(ReceiptResponse):
     batches: list[AcceptedBatch]
 
 
-class BatchResponse(AcceptedBatch):
+class InventoryReceiptResponse(ReceiptFields):
+    source_type: ReceiptSource
+    purchase_order_id: UUID | None
+    supplier_id: UUID | None
+    order_status_after: Literal["partially_received", "received"] | None
+
+
+class BatchHistory(BatchFields):
+    source_type: ReceiptSource
+    acquisition_cost_origin: CostOrigin
+    purchase_order_id: UUID | None
+    purchase_order_item_id: UUID | None
+
+
+class BatchResponse(BatchHistory):
     current_quantity: Decimal
     updated_at: datetime
     status: BatchStatus
@@ -193,13 +223,13 @@ class BatchResponse(AcceptedBatch):
         return format(value, ".3f")
 
 
-class ReceiptDetail(ReceiptResponse):
+class ReceiptDetail(InventoryReceiptResponse):
     batches: Page[BatchResponse]
 
 
 class MovementResponse(InventoryRecord):
     batch_id: UUID
-    movement_type: Literal["RECEIVE"]
+    movement_type: MovementType
     quantity_delta: Decimal
     performed_by: UUID
     notes: str | None
@@ -208,3 +238,217 @@ class MovementResponse(InventoryRecord):
     @field_serializer("quantity_delta", when_used="json")
     def delta_text(self, value: Decimal) -> str:
         return format(value, ".3f")
+
+    reason: AdjustmentReason | None
+    quantity_before: Decimal | None
+    quantity_after: Decimal | None
+    status_after: BatchStatus | None
+
+    @field_serializer("quantity_before", "quantity_after", when_used="json")
+    def balance_text(self, value: Decimal | None) -> str | None:
+        return None if value is None else format(value, ".3f")
+
+
+class OpeningBatchCreate(BatchCreate):
+    unit_cost: Price
+    cost_origin: Literal["documented", "estimated"]
+
+
+class OpeningListingCreate(RequestModel):
+    store_product_id: UUID
+    batches: list[OpeningBatchCreate] = Field(min_length=1, max_length=20)
+
+
+class OpeningStockCreate(RequestModel):
+    delivery_reference: DeliveryReference | None = None
+    notes: Notes
+    items: list[OpeningListingCreate] = Field(min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def validate_groups(self) -> Self:
+        if len({item.store_product_id for item in self.items}) != len(self.items):
+            raise ValueError("Use one group per store-product listing")
+        if sum(len(item.batches) for item in self.items) > 100:
+            raise ValueError("A receipt can contain at most 100 batches")
+        return self
+
+
+class OpeningStockAccepted(InventoryReceiptResponse):
+    batches: list[BatchHistory]
+
+
+def signed_quantity(value: object) -> Decimal:
+    if isinstance(value, str) and value.startswith("-"):
+        parsed = -quantity(value[1:])
+    else:
+        parsed = quantity(value)
+    if not parsed:
+        raise ValueError("Adjustment quantity must be nonzero")
+    return parsed
+
+
+class AdjustmentCreate(RequestModel):
+    quantity_delta: Annotated[Decimal, BeforeValidator(signed_quantity, json_schema_input_type=str)]
+    expected_current_quantity: Quantity
+    reason: AdjustmentReason
+    notes: Notes
+
+
+class AdjustmentAccepted(MovementResponse):
+    movement_type: Literal["ADJUSTMENT_IN", "ADJUSTMENT_OUT"]
+    reason: AdjustmentReason
+    quantity_before: Decimal
+    quantity_after: Decimal
+    status_after: BatchStatus
+
+
+class QuarantineCreate(RequestModel):
+    reason: QuarantineReason
+    notes: Notes
+
+
+class ReleaseCreate(RequestModel):
+    reason: Literal["hold_resolved"]
+    notes: Notes
+
+
+class StatusHistoryQuery(ReceiptDetailQuery):
+    pass
+
+
+class StatusEventResponse(InventoryRecord):
+    batch_id: UUID
+    sequence: int
+    previous_status: BatchStatus
+    new_status: BatchStatus
+    reason: QuarantineReason | Literal["hold_resolved", "zero_balance"]
+    notes: str | None
+    performed_by: UUID
+    occurred_at: datetime
+
+
+class LifecycleResponse(BaseModel):
+    batch_id: UUID
+    resulting_status: Literal["available", "quarantined"]
+    changed: bool
+    event: StatusEventResponse | None
+
+
+class SummaryQuery(PageQuery):
+    store_product_id: UUID | None = None
+    product_id: UUID | None = None
+    window_days: int = Field(default=7, ge=0, le=90)
+    sort: Literal["product_name", "sku", "earliest_sellable_expiry_date"] = "product_name"
+
+
+class ExpiringQuery(RequestModel):
+    limit: int = Field(default=20, ge=1, le=100)
+    offset: int = Field(default=0, ge=0, le=9223372036854775807)
+    window_days: int = Field(default=7, ge=0, le=90)
+    view: Literal["window", "expired", "non_expiring"] = "window"
+    store_product_id: UUID | None = None
+    product_id: UUID | None = None
+    status: Literal["available", "quarantined"] | None = None
+
+
+class InventoryValuation(BaseModel):
+    currency_code: str
+    inventory_value: Decimal
+    sellable_inventory_value: Decimal
+    expired_inventory_value: Decimal
+
+    @field_serializer(
+        "inventory_value", "sellable_inventory_value", "expired_inventory_value", when_used="json"
+    )
+    def money_text(self, value: Decimal) -> str:
+        return format(value, ".4f")
+
+
+class SummaryListing(BaseModel):
+    store_product_id: UUID
+    product_id: UUID
+    product_name: str
+    sku: str
+    unit_of_measure: str
+    operationally_eligible: bool
+    physical_quantity: Decimal
+    sellable_quantity: Decimal
+    expired_quantity: Decimal
+    quarantined_quantity: Decimal
+    near_expiry_quantity: Decimal
+    active_batch_count: int
+    earliest_sellable_expiry_date: date | None
+    valuations: list[InventoryValuation]
+
+    @field_serializer(
+        "physical_quantity",
+        "sellable_quantity",
+        "expired_quantity",
+        "quarantined_quantity",
+        "near_expiry_quantity",
+        when_used="json",
+    )
+    def quantity_text(self, value: Decimal) -> str:
+        return format(value, ".3f")
+
+
+class ExpiringBatch(BaseModel):
+    id: UUID
+    store_product_id: UUID
+    batch_number: str
+    received_at: datetime
+    expiry_date: date | None
+    status: BatchStatus
+    operationally_eligible: bool
+    is_sellable: bool
+    expiry_classification: Literal["expired", "expires_today", "near_expiry", "non_expiring"]
+    days_until_expiry: int | None
+    physical_quantity: Decimal
+    acquisition_value: Decimal
+    currency_code: str
+
+    @field_serializer("physical_quantity", when_used="json")
+    def quantity_text(self, value: Decimal) -> str:
+        return format(value, ".3f")
+
+    @field_serializer("acquisition_value", when_used="json")
+    def value_text(self, value: Decimal) -> str:
+        return format(value, ".4f")
+
+
+class InventoryReport[Item](Page[Item]):
+    reference_at: datetime
+    local_date: date
+    window_days: int
+
+
+class ReconciliationQuery(RequestModel):
+    limit: int = Field(default=20, ge=1, le=100)
+    after_batch_id: UUID | None = None
+    store_product_id: UUID | None = None
+    batch_id: UUID | None = None
+    mismatch_only: bool = False
+
+
+class ReconciliationBatch(BaseModel):
+    batch_id: UUID
+    store_product_id: UUID
+    cached_quantity: Decimal
+    ledger_quantity: Decimal
+    difference: Decimal
+    opening_movement_count: int
+    issues: list[
+        Literal[
+            "balance_mismatch", "missing_opening", "opening_quantity_mismatch", "invalid_lifecycle"
+        ]
+    ]
+
+    @field_serializer("cached_quantity", "ledger_quantity", "difference", when_used="json")
+    def quantity_text(self, value: Decimal) -> str:
+        return format(value, ".3f")
+
+
+class ReconciliationResponse(BaseModel):
+    items: list[ReconciliationBatch]
+    scanned_count: int
+    next_after_batch_id: UUID | None

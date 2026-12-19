@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from decimal import Decimal
-from typing import cast
+from typing import Literal, cast
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, func, select, true
@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from app.models import (
     Category,
     InventoryBatch,
+    InventoryBatchLifecycleRequest,
+    InventoryBatchStatusEvent,
     InventoryMovement,
     InventoryReceipt,
     Product,
@@ -17,7 +19,13 @@ from app.models import (
     StoreProduct,
 )
 from app.repositories.pages import Eligible, fetch_page, page_relation, page_sort, search
-from app.schemas.inventory import BatchesQuery, MovementsQuery, ReceiptDetailQuery, ReceiptsQuery
+from app.schemas.inventory import (
+    BatchesQuery,
+    MovementsQuery,
+    ReceiptDetailQuery,
+    ReceiptsQuery,
+    StatusHistoryQuery,
+)
 
 RECEIPT_ORDER = and_(
     PurchaseOrder.organization_id == InventoryReceipt.organization_id,
@@ -27,7 +35,7 @@ RECEIPT_ORDER = and_(
 RECEIPT_BATCH = and_(
     InventoryBatch.organization_id == InventoryReceipt.organization_id,
     InventoryBatch.store_id == InventoryReceipt.store_id,
-    InventoryBatch.purchase_order_id == InventoryReceipt.purchase_order_id,
+    InventoryBatch.source_type == InventoryReceipt.source_type,
     InventoryBatch.receipt_id == InventoryReceipt.id,
 )
 BATCH_LISTING = and_(
@@ -48,12 +56,14 @@ def existing_receipt(
     store_id: UUID,
     actor: UUID,
     key: str,
+    source: Literal["purchase_order", "opening_stock"] = "purchase_order",
 ) -> InventoryReceipt | None:
     return db.scalar(
         select(InventoryReceipt).where(
             InventoryReceipt.organization_id == org_id,
             InventoryReceipt.store_id == store_id,
             InventoryReceipt.received_by == actor,
+            InventoryReceipt.source_type == source,
             InventoryReceipt.idempotency_key == key,
         )
     )
@@ -88,7 +98,7 @@ def received_quantities(db: Session, order: PurchaseOrder) -> dict[UUID, Decimal
         )
         .group_by(InventoryBatch.purchase_order_item_id)
     )
-    return {item_id: total for item_id, total in db.execute(statement)}
+    return {item_id: total for item_id, total in db.execute(statement) if item_id is not None}
 
 
 def eligible_products(
@@ -182,25 +192,25 @@ def receipt_page(
     )
     if query.purchase_order_id is not None:
         eligible = eligible.where(InventoryReceipt.purchase_order_id == query.purchase_order_id)
+    if query.source_type is not None:
+        eligible = eligible.where(InventoryReceipt.source_type == query.source_type)
     if query.received_from is not None:
         eligible = eligible.where(InventoryReceipt.received_at >= query.received_from)
     if query.received_to is not None:
         eligible = eligible.where(InventoryReceipt.received_at < query.received_to)
     if query.q is not None:
-        eligible = eligible.join(PurchaseOrder, RECEIPT_ORDER).where(
+        eligible = eligible.outerjoin(PurchaseOrder, RECEIPT_ORDER).where(
             search(query.q, InventoryReceipt.delivery_reference, PurchaseOrder.order_number)
         )
     page, total = page_relation(eligible, query)
     count = select(func.count()).where(RECEIPT_BATCH).correlate(InventoryReceipt).scalar_subquery()
     rows = db.execute(
-        select(InventoryReceipt, PurchaseOrder.currency_code, count, total.c.total)
+        select(InventoryReceipt, InventoryReceipt.currency_code, count, total.c.total)
         .select_from(
-            total.outerjoin(page, true())
-            .outerjoin(
+            total.outerjoin(page, true()).outerjoin(
                 InventoryReceipt,
                 InventoryReceipt.id == page.c.id,
             )
-            .outerjoin(PurchaseOrder, RECEIPT_ORDER)
         )
         .order_by(page_sort(page, query), page.c.id)
     ).all()
@@ -232,9 +242,8 @@ def receipt_detail(
     count = select(func.count()).where(RECEIPT_BATCH).correlate(InventoryReceipt).scalar_subquery()
     return (
         db.execute(
-            select(InventoryReceipt, PurchaseOrder.currency_code, count, InventoryBatch)
+            select(InventoryReceipt, InventoryReceipt.currency_code, count, InventoryBatch)
             .select_from(InventoryReceipt)
-            .join(PurchaseOrder, RECEIPT_ORDER)
             .outerjoin(page, true())
             .outerjoin(InventoryBatch, InventoryBatch.id == page.c.id)
             .where(
@@ -275,6 +284,7 @@ def batch_page(
         eligible = eligible.where(search(query.q, InventoryBatch.batch_number))
     filters = (
         (InventoryBatch.purchase_order_id, query.purchase_order_id),
+        (InventoryBatch.source_type, query.source_type),
         (InventoryBatch.receipt_id, query.receipt_id),
         (InventoryBatch.store_product_id, query.store_product_id),
         (InventoryBatch.status, query.status),
@@ -335,6 +345,7 @@ def movement_page(
     filters = (
         (InventoryMovement.batch_id, query.batch_id),
         (InventoryMovement.movement_type, query.movement_type),
+        (InventoryBatch.source_type, query.source_type),
         (InventoryBatch.receipt_id, query.receipt_id),
         (InventoryBatch.purchase_order_id, query.purchase_order_id),
     )
@@ -346,3 +357,119 @@ def movement_page(
     if query.occurred_to is not None:
         eligible = eligible.where(InventoryMovement.occurred_at < query.occurred_to)
     return fetch_page(db, InventoryMovement, InventoryMovement.id, eligible, query)
+
+
+def lock_batch(db: Session, org_id: UUID, store_id: UUID, batch_id: UUID) -> InventoryBatch | None:
+    return db.scalar(
+        select(InventoryBatch)
+        .where(
+            InventoryBatch.organization_id == org_id,
+            InventoryBatch.store_id == store_id,
+            InventoryBatch.id == batch_id,
+        )
+        .with_for_update(of=InventoryBatch)
+        .execution_options(populate_existing=True)
+    )
+
+
+def existing_adjustment(
+    db: Session, org_id: UUID, store_id: UUID, actor: UUID, key: str
+) -> InventoryMovement | None:
+    return db.scalar(
+        select(InventoryMovement).where(
+            InventoryMovement.organization_id == org_id,
+            InventoryMovement.store_id == store_id,
+            InventoryMovement.performed_by == actor,
+            InventoryMovement.idempotency_key == key,
+            InventoryMovement.movement_type.in_(("ADJUSTMENT_IN", "ADJUSTMENT_OUT")),
+        )
+    )
+
+
+def existing_lifecycle(
+    db: Session, org_id: UUID, store_id: UUID, actor: UUID, operation: str, key: str
+) -> InventoryBatchLifecycleRequest | None:
+    return db.scalar(
+        select(InventoryBatchLifecycleRequest).where(
+            InventoryBatchLifecycleRequest.organization_id == org_id,
+            InventoryBatchLifecycleRequest.store_id == store_id,
+            InventoryBatchLifecycleRequest.performed_by == actor,
+            InventoryBatchLifecycleRequest.operation == operation,
+            InventoryBatchLifecycleRequest.idempotency_key == key,
+        )
+    )
+
+
+def next_status_sequence(db: Session, batch: InventoryBatch) -> int:
+    sequence = db.scalar(
+        select(func.max(InventoryBatchStatusEvent.sequence)).where(
+            InventoryBatchStatusEvent.organization_id == batch.organization_id,
+            InventoryBatchStatusEvent.store_id == batch.store_id,
+            InventoryBatchStatusEvent.batch_id == batch.id,
+        )
+    )
+    return (sequence or 0) + 1
+
+
+def listing_products(
+    db: Session, org_id: UUID, store_id: UUID, listing_ids: set[UUID]
+) -> dict[UUID, tuple[Product, bool]]:
+    operational = StoreProduct.is_active & Product.is_active & Category.is_active
+    statement = (
+        select(StoreProduct.id, Product, operational)
+        .join(
+            Product,
+            and_(
+                Product.organization_id == StoreProduct.organization_id,
+                Product.id == StoreProduct.product_id,
+            ),
+        )
+        .join(
+            Category,
+            and_(
+                Category.organization_id == Product.organization_id,
+                Category.id == Product.category_id,
+            ),
+        )
+        .where(
+            StoreProduct.organization_id == org_id,
+            StoreProduct.store_id == store_id,
+            StoreProduct.id.in_(listing_ids),
+        )
+    )
+    return {listing_id: (product, active) for listing_id, product, active in db.execute(statement)}
+
+
+def status_events(
+    db: Session,
+    org_id: UUID,
+    store_id: UUID,
+    batch_id: UUID,
+    visible: ColumnElement[bool],
+    query: StatusHistoryQuery,
+) -> tuple[list[InventoryBatchStatusEvent], int]:
+    event = InventoryBatchStatusEvent
+    matches = (
+        select(event)
+        .where(
+            event.organization_id == org_id,
+            event.store_id == store_id,
+            event.batch_id == batch_id,
+            visible,
+        )
+        .cte()
+    )
+    page = (
+        select(matches)
+        .order_by(matches.c.sequence.desc())
+        .limit(query.limit)
+        .offset(query.offset)
+        .subquery()
+    )
+    total = select(func.count().label("count")).select_from(matches).subquery()
+    rows = db.execute(
+        select(event, total.c.count)
+        .select_from(total.outerjoin(page, true()).outerjoin(event, event.id == page.c.id))
+        .order_by(page.c.sequence.desc())
+    ).all()
+    return [row for row, _ in rows if row is not None], cast(int, rows[0][1])

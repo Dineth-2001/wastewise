@@ -18,8 +18,9 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 | 4.1 — Organization and Product Catalogue Management | Tenant-scoped organization, store and catalogue APIs, including listing reactivation, on the existing ten-table schema |
 | 4.2 — Supplier and Procurement Management | Scoped supplier and purchasing terms, internal draft/submit/cancel workflows, and four new tables in revision `0003` |
 | 5.1 — Inventory Foundation and Receiving | Idempotent purchase-order receiving, batch balances, opening ledger movements, and scoped history in revision `0004` |
+| 5.2 — Inventory Operations and Expiry Tracking | Opening stock, adjustments, lifecycle history, stock summaries, expiry views, reconciliation and the FEFO query foundation in revision 0005 |
 
-**Next milestone** — 5.2, Inventory Operations, subject to design review.
+**Next milestone** — 6, Sales and Waste Recording, subject to design review.
 
 ## 3. Current technology stack
 
@@ -29,12 +30,12 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 ## 4. Implemented functionality
 
 - **Backend and database** — Layered modular monolith with a FastAPI application factory, lifespan-managed engine, request-scoped sessions, liveness and database readiness endpoints. Local PostgreSQL runs in Ubuntu WSL via Docker Compose with a persistent volume and separate development, migration and test timeout settings.
-- **Tables** — Revision `0001` creates eight foundation tables and revision `0002` adds two authentication tables. Revision `0003` adds four procurement tables and the store-product key. Revision `0004` adds receipt, batch and movement tables and the order-item key. [Database schema](architecture/database-schema.md)
+- **Tables** — Revision `0001` creates eight foundation tables and revision `0002` adds two authentication tables. Revision `0003` adds four procurement tables and the store-product key. Revision `0004` adds receipt, batch and movement tables and the order-item key. Revision 0005 adds receipt sources, status events and lifecycle requests for 19 application tables. [Database schema](architecture/database-schema.md)
 - **Authentication and authorization** — Login, refresh, logout, logout-all and current-user endpoints. Argon2id protects passwords. Signed access tokens default to and are capped at 15 minutes. Rotating opaque refresh tokens use database-backed session checks and replay revocation. Authorization checks current organization and store grants. The member role deliberately grants `org.read` and `org.catalog.read`. Store access requires its own grant or the owning organization administrator’s override.
 - **Bootstrap and tenant isolation** — An interactive operator CLI creates the first organization and administrator only on an empty installation. Composite foreign keys enforce tenant consistency for related records. Application authorization and scoped queries enforce access.
 - **Organization and catalogue management** — Organizations support scoped reads and permitted updates. Stores, categories, products and store-product listings support scoped management and explicit deactivation. Listings can be reactivated under their original identity while their parents are active. [Catalogue API](architecture/catalogue-api.md)
 - **Procurement** — Suppliers and purchasing terms are organization-scoped. Store orders support drafts, item editing, submissions, cancellations, and terminal history inspection under existing grants. Submitted order lines preserve captured costs and ordering terms. [Procurement API](architecture/procurement-api.md)
-- **Inventory** — Receipt writes create batches with frozen acquisition cost and append opening movements. Idempotent replays preserve the original receipt. Order progress uses immutable incoming quantities, and physical stock blocks catalogue retirement. [Inventory API](architecture/inventory-api.md)
+- **Inventory** — Procurement and opening stock record batch cost, provenance and receipt currency. Adjustments pair signed movements with cached balances. Quarantine, release and terminal closure have status history. Store-scoped reads include summary, expiry and reconciliation, and the repository exposes reusable sellable-stock selection in FEFO order. [Inventory API](architecture/inventory-api.md)
 - **Test isolation and diagnostics** — PostgreSQL integration and migration tests require the explicit `wastewise_test` database and restricted role, verified before use. Database and signing settings are separate. Application and CLI boundaries sanitize database errors, and database parameter hiding and log controls limit credential exposure.
 
 ## 5. Current verification baseline
@@ -51,6 +52,21 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 
 **Executed for Milestone 5.1.** The full suite passed **235 tests** with one existing Starlette/httpx deprecation warning. The targeted PostgreSQL scope and movement-sign recheck also passed. Ruff lint and formatting and strict mypy passed across **82 Python files**. The uv lockfile, internal links, Git diff and credential-pattern checks passed. OpenAPI describes 59 operations including six new inventory operations. The guarded `0003 → 0004 → 0003 → 0004` migration round trip preserved foundation, authentication, catalogue and submitted procurement sentinels. Development was upgraded forward after verification. Both PostgreSQL 17 databases report `0004 (head)`, seventeen application tables, and no unexpected Alembic operations.
 
+**Executed for Milestone 5.2.** All **264 tests** passed with the existing
+Starlette/httpx deprecation warning. Ruff lint and format checks and strict
+mypy passed across **85 Python files**. The uv lockfile, documentation links,
+Git diff and added-line credential pattern checks passed. OpenAPI describes
+**67 operations**. PostgreSQL 17.12 development and guarded test databases
+both report **0005 (head)** and **19 application tables**. Alembic reported no
+schema changes and the named check constraints matched on both databases.
+Guarded tests verified the compatible procurement round trip, original receiving
+replay and fail-closed downgrade for opening stock, adjustments, status events
+and lifecycle requests, including a no-op request by itself. With a rolled-back
+fixture of 2,500 receipts, batches and movements, the guarded upgrade and downgrade
+took about 1.55 s and 0.04 s respectively. The FEFO plan used its partial index
+with 9,500 mixed-status batches. Development was upgraded forward after guarded
+verification.
+
 ## 6. Important architectural constraints
 
 - Services own business transaction boundaries. Repositories issue queries and locks without committing. Keep HTTP concerns in routes and validation in schemas. [Backend architecture](architecture/backend-architecture.md)
@@ -62,7 +78,7 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 
 - **Catalogue write throughput** — Management writes to one organization serialize on its row. Later inventory, sales and waste work needs its own lock design. Store, category and product reactivation remain deferred. [Catalogue write serialization](decisions/018-catalogue-write-serialization.md)
 - **Procurement boundaries** — Submission records an internal order. Totals exclude taxes, freight and other fees. Orders with receipts cannot be cancelled. Partial-order closure, supplier returns and reversals are deferred. [Procurement API](architecture/procurement-api.md)
-- **Inventory boundaries** — Positive stock cannot be deducted yet. Expiry is a store-local date classification. Receiving uses actor-scoped idempotency and the ledger is append-only through application services. Opening stock requires separate receipt-source design. [Receiving ADR](decisions/020-inventory-receiving.md)
+- **Inventory boundaries** — Expiry derives from the store-local date. Same-actor writes serialize. Distinct receipt keys or actors can duplicate physical stock. Expected-balance comparison cannot detect intervening changes that restore the same quantity. Lifecycle requests have no automatic cleanup. Ledger and status records are append-only through application services. Downgrade rejects history that revision 0004 cannot represent. [Inventory operations ADR](decisions/021-inventory-operations.md)
 - **Public deployment prerequisites** — HTTPS, browser cookie transport and CSRF protections, rate and request-size limits, compromised-password screening and Argon2 load testing, secure account recovery, audit logging, session retention cleanup, signing-key rotation and least-privilege database roles. The current bearer/JSON transport serves local development and API clients. [Deployment boundary](architecture/authentication.md#bootstrap-and-deployment-boundary)
 - **Migration compatibility** — `/health/ready` verifies database connectivity only. Verify compatibility between the deployed application and the database migration revision before production deployment. [Backend architecture](architecture/backend-architecture.md#request-lifecycle-and-transaction-ownership)
 - **Non-blocking development limitations** — The development database still uses the local superuser. The optional API image build remains unverified. The Starlette/httpx warning remains. Debugger locals, container environment inspection and server or proxy logs sit outside application diagnostic controls. [Development environment](architecture/development-environment.md)
@@ -70,9 +86,9 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 
 ## 8. Next milestone
 
-Milestone 5.2 covers stock adjustments, quarantine, expiry views, summaries and
-reconciliation. Design balance updates and their ledger movements together, and
-review lock granularity before implementing higher-volume inventory operations.
+Milestone 6 covers sales and waste recording. Its design review should address
+transactional FEFO allocation, historical selling-price snapshots, dedicated waste
+records, and concurrency with adjustments, quarantine and closure.
 
 ## 9. Documentation map
 

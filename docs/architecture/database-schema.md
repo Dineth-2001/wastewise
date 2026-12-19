@@ -4,7 +4,8 @@ Milestone 2 implements eight PostgreSQL tables in Alembic revision `0001`.
 Revision `0002` adds two authentication tables. Revision `0003` adds four
 procurement tables and a supporting store-product key. Revision `0004` adds
 receipts, inventory batches, movements and the supporting order-item key.
-Sales, waste and analytics tables remain planned.
+Revision 0005 extends the inventory tables and adds status-event and lifecycle-request
+tables, bringing the total to 19 application tables. Sales, waste and analytics remain planned.
 [Planned database work](WasteWise_AI_Project_Plan_Updated.md#7-database-design)
 
 All columns are required unless marked nullable. All IDs and foreign-key
@@ -212,14 +213,13 @@ The check names use `ck_<table>_<suffix>`.
 
 The service enforces active-state eligibility, store-local dates, whole-unit terms
 where applicable, and complete snapshots on every submitted item in the
-submission transaction. Totals derive from order items. Future receiving must
-use actual inventory receipts for received quantities and preserve the order's
-historical costs. [Procurement API](procurement-api.md)
+submission transaction. Totals derive from order items. Receiving derives progress
+from procurement batches and preserves historical order costs. [Procurement API](procurement-api.md)
 
 ## Inventory tables
 
 All three tables have `id UUID PRIMARY KEY DEFAULT gen_random_uuid()` and
-`created_at TIMESTAMPTZ NOT NULL DEFAULT now()`. All ID columns below are UUID.
+`created_at TIMESTAMPTZ NOT NULL DEFAULT now()`. The following table describes the original revision 0004 columns. All ID columns below are UUID.
 All columns are required unless marked nullable.
 
 | Table | Additional columns |
@@ -276,3 +276,43 @@ quantity has no upper bound tied to initial quantity. Receiving applies
 perishable expiry and store-local calendar checks transactionally. Opening stock
 requires a separate source design and may require a future schema migration.
 [Inventory API](inventory-api.md) · [Receiving ADR](../decisions/020-inventory-receiving.md)
+
+
+## Operational inventory additions in revision 0005
+
+- **Receipts** add required source_type and currency_code. Source checks require
+  non-null order, supplier and receipt outcome for purchase_order. Opening stock
+  requires those fields to be null and requires notes. The restrictive order FK
+  also matches currency and the mandatory scoped store FK applies to either source.
+  Key uniqueness includes organization, store, actor, source and idempotency key.
+- **Batches** add required source_type and acquisition_cost_origin. Opening stock
+  accepts documented or estimated provenance, while procurement requires purchase_order.
+  A mandatory source-scoped receipt FK and mandatory scoped listing FK coexist with
+  order-specific receipt and order-item FKs. The source check requires both order IDs
+  for procurement and null for opening stock. The FEFO partial index covers organization,
+  store, listing, expiry, receipt time and ID for positive available batches.
+- **Movements** support positive RECEIVE and ADJUSTMENT_IN and negative ADJUSTMENT_OUT.
+  Adjustment rows require reason, notes, before/after balances, resulting status and
+  versioned fingerprint fields. A named check enforces before plus delta equals after,
+  with nonnegative finite balances and a closed status precisely at zero. These
+  adjustment-only fields are null for RECEIVE. A partial unique index enforces
+  adjustment idempotency per organization, store, actor and key.
+- **inventory_batch_status_events** stores UUID, organization, store, batch, sequence
+  BIGINT, previous_status, new_status, reason, optional notes, performed_by, occurred_at
+  and created_at. Scoped batch and actor FKs restrict removal. Scope plus sequence is
+  unique. Named checks constrain the transition/reason pair and finite occurrence time.
+- **inventory_batch_lifecycle_requests** stores UUID, organization, store, batch, actor,
+  operation, idempotency key, digest, version, resulting_status, event_previous_status,
+  optional status_event_id and creation timestamp. Required scoped batch and actor FKs
+  restrict changes. The idempotency unique key adds operation to organization, store,
+  actor and key. A named result check restricts each operation to its status pair.
+  The optional event link matches the scoped batch, actor and status pair by composite
+  FK. A unique event link prevents associating one event with multiple requests.
+  The event_previous_status column identifies the transition associated with the
+  operation when an event exists. Changed is derived from event presence. No-op
+  outcomes have a null link and describe no transition.
+
+Downgrading to 0004 requires representable inventory data under table locks.
+Opening-stock rows, adjustment movements, batch status events and lifecycle request
+records, including successful no-ops, cause the downgrade to fail atomically.
+[Inventory operations ADR](../decisions/021-inventory-operations.md)

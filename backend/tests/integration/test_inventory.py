@@ -20,6 +20,8 @@ from app.db.test_safety import DatabaseTestSettings, verify_test_connection
 from app.models import (
     AuthSession,
     InventoryBatch,
+    InventoryBatchLifecycleRequest,
+    InventoryBatchStatusEvent,
     InventoryMovement,
     InventoryReceipt,
     Organization,
@@ -92,7 +94,13 @@ def receiving(
         tenant = purchasing.tenant
         with Session(tenant.engine) as db:
             verify_test_connection(db.connection(), database_configuration, Settings())
-            for table in (InventoryMovement, InventoryBatch, InventoryReceipt):
+            for table in (
+                InventoryBatchLifecycleRequest,
+                InventoryBatchStatusEvent,
+                InventoryMovement,
+                InventoryBatch,
+                InventoryReceipt,
+            ):
                 db.execute(
                     delete(table).where(
                         table.organization_id.in_([tenant.org_id, tenant.other_org_id])
@@ -414,6 +422,8 @@ def test_db_scope_constraints_and_unique_opening_movement(receiving: Receiving) 
         "purchase_order_id": UUID(first["purchase_order_id"]),
         "purchase_order_item_id": UUID(first["purchase_order_item_id"]),
         "store_product_id": UUID(first["store_product_id"]),
+        "source_type": "purchase_order",
+        "acquisition_cost_origin": "purchase_order",
         "receipt_id": UUID(accepted["id"]),
         "batch_number": "DB",
         "initial_quantity": Decimal(1),
