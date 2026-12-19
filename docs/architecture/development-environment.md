@@ -94,3 +94,26 @@ or audit logging are outside these controls. In particular, provisioning issues
 password-bearing role DDL. Review server and proxy logging before provisioning,
 restrict access to those logs, and use synthetic credentials when collecting
 driver-level traces.
+
+## Windows loopback and PostgreSQL test runtime
+
+On the local Windows/WSL setup, localhost resolved to ::1 before 127.0.0.1,
+while Compose published PostgreSQL on IPv4 loopback. The IPv6 socket probe
+timed out and the IPv4 probe connected promptly. The same PostgreSQL 17.12
+server and guarded identity checks succeeded in both modes. Fresh database
+connections took about 2.08 to 2.42 seconds with localhost and 0.02 to 0.04 seconds
+with the IPv4 override during the Phase A investigation. This affects elapsed
+test time on that environment.
+
+For this local endpoint only, PowerShell can set a process-local override
+before running the suite:
+
+```powershell
+$env:PGHOSTADDR = '127.0.0.1'
+uv run --locked pytest
+Remove-Item Env:PGHOSTADDR
+```
+
+The application has no hardcoded address override. Use the configured
+endpoint for remote databases and continue to use the existing guarded test
+database, role, privilege and isolation checks.

@@ -31,3 +31,5 @@ Receiving and cancellation coordinate on the same order header. Receiving uses f
 
 Milestone 5.2 opening stock uses no purchase-order or supplier locks and never
 contributes to order progress. [Inventory operations](021-inventory-operations.md)
+
+Receiving keeps its order-header lock and next acquires the relevant listing locks. No order or supplier locks may follow the listing stage. See [ADR-022](022-sales-fefo.md).

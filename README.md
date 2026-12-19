@@ -6,8 +6,9 @@ inventory, demand forecasting and inventory optimization.
 ## Current status
 
 The inventory backend supports purchase-order receiving, opening stock, batch adjustments,
-quarantine and release, operational reports and an append-only ledger. Revision `0005`
-defines nineteen application tables.
+quarantine and release, operational reports and an append-only ledger. Sales record
+transactional FEFO allocations and historical financial snapshots. Revision `0006`
+defines twenty-two application tables.
 [Current project status](docs/PROJECT_STATUS.md)
 
 ## Documentation
@@ -23,6 +24,7 @@ defines nineteen application tables.
 | [Catalogue API](docs/architecture/catalogue-api.md) | Management endpoints, validation, pagination, lifecycle and scoped transactions |
 | [Procurement API](docs/architecture/procurement-api.md) | Supplier, purchasing term, and store purchase-order contracts |
 | [Inventory API](docs/architecture/inventory-api.md) | Receiving, idempotency, batch and movement history |
+| [Sales API](docs/architecture/sales-api.md) | Transactional sales, FEFO and historical financials |
 | [Development environment](docs/architecture/development-environment.md) | Host/container boundaries and database safeguards |
 | [ADR index](docs/decisions/README.md) | Accepted architectural decisions and reserved IDs |
 
@@ -51,7 +53,7 @@ backend/
     services/              # Use cases and transaction ownership
     repositories/          # Queries; no independent commits
     models/                # Application table mappings
-  migrations/              # Alembic environment and revisions 0001 through 0005
+  migrations/              # Alembic environment and revisions 0001 through 0006
   scripts/                 # Test database provisioning and administrator bootstrap
   tests/unit/              # No real database required
   tests/integration/       # Restricted PostgreSQL test database required
@@ -221,6 +223,9 @@ uv run --locked uvicorn app.main:create_app --factory --reload
   corrections, and supports quarantine and release. Inventory writes require an
   Idempotency-Key. Reports cover summaries, expiry and read-only reconciliation.
   [Inventory API](docs/architecture/inventory-api.md)
+- Store-scoped sales record live FEFO deductions and historical financials. Recording
+  requires an Idempotency-Key and the quoted listing price for each item.
+  [Sales API](docs/architecture/sales-api.md)
 - `GET /health/live`: `200 {"status":"alive"}`; no database query.
 - `GET /health/ready`: `200 {"status":"ready"}` after `SELECT 1`, or
   `503 {"detail":"Database unavailable"}`. This checks connectivity only.
@@ -253,8 +258,9 @@ uv run --locked alembic upgrade head
 Revision `0001` creates eight foundation tables. Revision `0002` adds two authentication tables.
 Revision `0003` adds four procurement tables and the supporting store-listing key.
 Revision `0004` adds three inventory tables and the supporting order-item key. Revision 0005 adds
-receipt sources, adjustment metadata, status events and lifecycle requests. After upgrading,
-`current` should report `0005 (head)`. Add future model imports in `app/models/__init__.py`; generate changes
+receipt sources, adjustment metadata, status events and lifecycle requests. Revision 0006 adds
+sales, sale items and allocations, with allocation-linked SALE movements. After upgrading,
+`current` should report `0006 (head)`. Add future model imports in `app/models/__init__.py`; generate changes
 using `alembic revision --autogenerate -m "description"` and review the result.
 Never use `create_all()` or edit applied revisions.
 

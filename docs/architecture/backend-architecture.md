@@ -1,16 +1,16 @@
 # Backend architecture
 
 The backend is a layered modular monolith. Health, authentication, catalogue,
-procurement and inventory routes share the request session dependency. Seventeen SQLAlchemy models establish
+procurement, inventory and sales routes share the request session dependency. Twenty-two SQLAlchemy models establish
 persistence. [Schema reference](database-schema.md)
 
 | Layer | Implemented today | Convention for business modules |
 | --- | --- | --- |
-| `api/` | Health routes, session dependency, and v1 authentication, catalogue, procurement and inventory routers. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
-| `schemas/` | Health, authentication, catalogue, procurement and inventory contracts, including paged responses. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
-| `services/` | Readiness, authentication, current scope checks, catalogue management, procurement and receiving transactions. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
-| `repositories/` | Readiness check, authentication lookups and locks, scoped catalogue, procurement and inventory queries. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
-| `models/` | Seventeen typed SQLAlchemy mappings registered with shared metadata. | Represent persistent entities and database constraints. |
+| `api/` | Health routes, session dependency, and v1 authentication, catalogue, procurement, inventory and sales routers. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
+| `schemas/` | Health, authentication, catalogue, procurement, inventory and sales contracts, including paged responses. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
+| `services/` | Readiness, authentication, current scope checks, catalogue management, procurement, inventory operations and transactional sales. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
+| `repositories/` | Readiness check, authentication lookups and locks, scoped catalogue, procurement, inventory and sales queries. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
+| `models/` | Twenty-two typed SQLAlchemy mappings registered with shared metadata. | Represent persistent entities and database constraints. |
 | `db/` | Declarative base, engine, session factory and test database guards. | Supply persistence infrastructure to the application and tooling. |
 | `core/` | Separate database and signing settings, password hashing and JWT validation. | Maintain shared configuration and infrastructure policy. |
 
@@ -123,4 +123,7 @@ the durable idempotency result. The shared organization lock coordinates with
 catalogue retirement. Operational inventory uses the same shared organization lock
 and takes an exclusive scoped batch lock for corrections and transitions. Cached
 quantity, movement, status event and replay data commit as one transaction where
-applicable. [Inventory operations](../decisions/021-inventory-operations.md) [Inventory API](inventory-api.md) · [Receiving ADR](../decisions/020-inventory-receiving.md)
+applicable. Sales and all stock or sellability changes also take scoped listing locks
+before batch locks. Sales uses the FEFO candidate query after this coordination point,
+locks the selected batches and records the resulting allocations and ledger movements.
+[Sales and FEFO](../decisions/022-sales-fefo.md) · [Inventory operations](../decisions/021-inventory-operations.md) [Inventory API](inventory-api.md) · [Receiving ADR](../decisions/020-inventory-receiving.md)

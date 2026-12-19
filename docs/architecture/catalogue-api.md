@@ -84,6 +84,11 @@ this blocker, and outstanding purchase orders are checked independently. Invento
 requires an active store, with explicit administrative history access after retirement.
 [Inventory operations](inventory-api.md)
 
+Sales use the same organization lock and participate in the listing-before-batch
+protocol. A sale to zero can remove the physical-stock retirement blocker. Historical
+sale detail retains its price and cost snapshots when the listing retires.
+[Sales and FEFO](../decisions/022-sales-fefo.md)
+
 ## Persistence and concurrency
 
 Scoped repositories use bound SQLAlchemy expressions. Resource queries include the path organization, and store-listing queries also include the path store. Scope and authorization checks use active account, session, organization and, where applicable, store state. The service is responsible for committing or rolling back the request transaction. Expected PostgreSQL integrity errors are translated by SQLSTATE and constraint name after rollback.

@@ -22,6 +22,7 @@ contemporaneous decision record.
 | [ADR-019](019-procurement-locking.md) | Coordinate procurement writes with catalogue lifecycle | Accepted and implemented |
 | [ADR-020](020-inventory-receiving.md) | Receive submitted orders into batches and an append-only ledger | Accepted and implemented |
 | [ADR-021](021-inventory-operations.md) | Extend inventory operations with immutable transition results and operational reads | Accepted |
+| [ADR-022](022-sales-fefo.md) | Record sales and coordinate transactional FEFO through listing locks | Accepted |
 
 Rationale in the ADRs is reconstructed from the project plan and implementation
 where earlier records did not capture the discussion. Reserved identifiers remain

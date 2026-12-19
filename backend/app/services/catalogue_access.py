@@ -32,6 +32,14 @@ class Conflict(CatalogueError):
 
 
 UNIQUE_ERRORS = {
+    "uq_sales_idempotency": (
+        "idempotency_conflict",
+        "This idempotency key was used for a different sale",
+    ),
+    "uq_sales_number": (
+        "sale_number_conflict",
+        "The sales transaction number is already in use",
+    ),
     "uq_inventory_movements_adjustment_key": (
         "idempotency_conflict",
         "This idempotency key was used for a different adjustment",

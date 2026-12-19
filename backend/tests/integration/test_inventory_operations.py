@@ -25,6 +25,7 @@ from app.models import (
     InventoryReceipt,
     Organization,
     StoreMembership,
+    StoreProduct,
 )
 from app.repositories import inventory as repo
 from app.repositories import procurement
@@ -385,7 +386,8 @@ def test_concurrent_lifecycle_duplicates_and_independent_batches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stock = receiving
-    _, (first, second) = open_batches(stock, opening("a"), opening("b"))
+    _, (first,) = open_batches(stock, opening("a"))
+    _, (second,) = open_batches(stock, opening("b"))
     start = Barrier(2)
 
     def request() -> Response:
@@ -540,6 +542,7 @@ def test_0005_legacy_receipt_round_trip(
             )
             == 2
         )
+        command.upgrade(config, "0006")
         command.check(config)
     for order, key, payload, expected in receipts:
         replay = stock.receive(order, key, payload)
@@ -569,6 +572,7 @@ def test_0005_downgrade_rejects_incompatible_data(
             assert post(stock, f"{path}/release", "noop", RELEASE).json()["event"] is None
     with stock.purchasing.tenant.engine.connect() as connection:
         config = migration_config(connection, database_configuration)
+        command.downgrade(config, "0005")
         if kind == "event":
             connection.execute(delete(InventoryBatchLifecycleRequest))
         statements = [
@@ -591,6 +595,7 @@ def test_0005_downgrade_rejects_incompatible_data(
             command.downgrade(config, "0004")
         assert MigrationContext.configure(connection).get_current_revision() == "0005"
         assert [connection.scalar(statement) for statement in statements] == before
+        command.upgrade(config, "0006")
         command.check(config)
         connection.rollback()
 
@@ -605,13 +610,13 @@ def test_concurrent_batch_operations(
     _, (batch_id,) = open_batches(stock, opening())
     path = f"batches/{batch_id}"
     start = Barrier(2)
-    lock = repo.lock_batch
+    lock = repo.lock_listings
 
-    def synchronized_lock(*args: Any) -> InventoryBatch | None:
+    def synchronized_lock(*args: Any) -> dict[UUID, StoreProduct]:
         start.wait(timeout=10)
         return lock(*args)
 
-    monkeypatch.setattr(repo, "lock_batch", synchronized_lock)
+    monkeypatch.setattr(repo, "lock_listings", synchronized_lock)
     with ThreadPoolExecutor(max_workers=2) as pool:
         a = pool.submit(post, stock, f"{path}/adjustments", "a", adjustment("-1", "2"))
         if competitor == "quarantine":

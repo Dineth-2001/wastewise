@@ -359,6 +359,50 @@ def movement_page(
     return fetch_page(db, InventoryMovement, InventoryMovement.id, eligible, query)
 
 
+def lock_listings(
+    db: Session, org_id: UUID, store_id: UUID, ids: set[UUID]
+) -> dict[UUID, StoreProduct]:
+    statement = (
+        select(StoreProduct)
+        .where(
+            StoreProduct.organization_id == org_id,
+            StoreProduct.store_id == store_id,
+            StoreProduct.id.in_(ids),
+        )
+        .order_by(StoreProduct.id)
+        .with_for_update(of=StoreProduct, key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    return {listing.id: listing for listing in db.scalars(statement)}
+
+
+def batch_listing_id(db: Session, org_id: UUID, store_id: UUID, batch_id: UUID) -> UUID | None:
+    return db.scalar(
+        select(InventoryBatch.store_product_id).where(
+            InventoryBatch.organization_id == org_id,
+            InventoryBatch.store_id == store_id,
+            InventoryBatch.id == batch_id,
+        )
+    )
+
+
+def lock_batches(
+    db: Session, org_id: UUID, store_id: UUID, ids: set[UUID]
+) -> dict[UUID, InventoryBatch]:
+    statement = (
+        select(InventoryBatch)
+        .where(
+            InventoryBatch.organization_id == org_id,
+            InventoryBatch.store_id == store_id,
+            InventoryBatch.id.in_(ids),
+        )
+        .order_by(InventoryBatch.id)
+        .with_for_update(of=InventoryBatch)
+        .execution_options(populate_existing=True)
+    )
+    return {batch.id: batch for batch in db.scalars(statement)}
+
+
 def lock_batch(db: Session, org_id: UUID, store_id: UUID, batch_id: UUID) -> InventoryBatch | None:
     return db.scalar(
         select(InventoryBatch)
@@ -409,6 +453,24 @@ def next_status_sequence(db: Session, batch: InventoryBatch) -> int:
         )
     )
     return (sequence or 0) + 1
+
+
+def status_sequences(
+    db: Session, org_id: UUID, store_id: UUID, batch_ids: set[UUID]
+) -> dict[UUID, int]:
+    event = InventoryBatchStatusEvent
+    if not batch_ids:
+        return {}
+    statement = (
+        select(event.batch_id, func.max(event.sequence))
+        .where(
+            event.organization_id == org_id,
+            event.store_id == store_id,
+            event.batch_id.in_(batch_ids),
+        )
+        .group_by(event.batch_id)
+    )
+    return {batch_id: sequence + 1 for batch_id, sequence in db.execute(statement)}
 
 
 def listing_products(

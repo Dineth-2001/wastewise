@@ -21,6 +21,7 @@ def test_engine_uses_separate_configurable_timeouts() -> None:
     ):
         build_engine(settings)
         assert create.call_args.kwargs["pool_timeout"] == 9
+        assert create.call_args.kwargs["isolation_level"] == "READ COMMITTED"
         assert create.call_args.kwargs["connect_args"] == {
             "connect_timeout": 7,
             "options": "-c statement_timeout=5000",

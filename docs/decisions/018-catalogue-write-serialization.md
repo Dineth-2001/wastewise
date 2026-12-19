@@ -39,3 +39,5 @@ Writes against distinct organizations can proceed independently for distinct use
 Milestone 5.2 keeps the exclusive catalogue lock and adds shared-organization
 inventory writes. Closing a batch can remove a physical-stock blocker while
 procurement guards remain independent. [Inventory operations](021-inventory-operations.md)
+
+Sales share the organization and take listing locks. Catalogue retirement retains its exclusive organization lock and observes inventory after earlier sales commit. See [ADR-022](022-sales-fefo.md).

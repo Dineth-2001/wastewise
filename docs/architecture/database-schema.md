@@ -5,7 +5,7 @@ Revision `0002` adds two authentication tables. Revision `0003` adds four
 procurement tables and a supporting store-product key. Revision `0004` adds
 receipts, inventory batches, movements and the supporting order-item key.
 Revision 0005 extends the inventory tables and adds status-event and lifecycle-request
-tables, bringing the total to 19 application tables. Sales, waste and analytics remain planned.
+tables, bringing the total to 19 application tables. Revision 0006 adds sales tables and SALE ledger links for 22 application tables. Waste and analytics remain planned.
 [Planned database work](WasteWise_AI_Project_Plan_Updated.md#7-database-design)
 
 All columns are required unless marked nullable. All IDs and foreign-key
@@ -316,3 +316,44 @@ Downgrading to 0004 requires representable inventory data under table locks.
 Opening-stock rows, adjustment movements, batch status events and lifecycle request
 records, including successful no-ops, cause the downgrade to fail atomically.
 [Inventory operations ADR](../decisions/021-inventory-operations.md)
+
+## Sales and allocations in revision 0006
+
+Revision 0006 adds three tables for a total of 22 application tables. Every
+new table has UUID id, organization_id, store_id and a timezone-aware
+created_at. Required additional fields follow unless stated otherwise.
+
+| Table | Additional fields | Named keys and scope |
+| --- | --- | --- |
+| sales | recorded_by UUID, transaction_number VARCHAR(36), nullable external_reference VARCHAR(100), currency_code CHAR(3), sold_at TIMESTAMPTZ, idempotency_key VARCHAR(128) COLLATE "C", request_fingerprint BYTEA, fingerprint_version SMALLINT | uq_sales_scope (organization, store, id). uq_sales_number (organization, store, number). uq_sales_idempotency (organization, store, actor, key). restrictive scoped store and actor FKs |
+| sale_items | sale_id UUID, store_product_id UUID, quantity NUMERIC, unit_list_price NUMERIC, unit_selling_price NUMERIC | uq_sale_items_scope (organization, store, listing, id). uq_sale_items_listing (sale, listing). restrictive scoped sale and listing FKs |
+| sale_allocations | sale_item_id UUID, store_product_id UUID, batch_id UUID, allocation_sequence SMALLINT, quantity NUMERIC, generated ledger_delta NUMERIC(14,3), unit_acquisition_cost NUMERIC, acquisition_currency_code CHAR(3), acquisition_cost_origin VARCHAR(24) | uq_sale_allocations_item_batch (item, batch). uq_sale_allocations_sequence (item, sequence). uq_sale_allocations_movement (organization, store, batch, id, ledger_delta). restrictive sale-item and batch FKs each include organization, store and listing |
+
+Sales checks constrain transaction number to the sale UUID, the optional
+external reference to trimmed nonblank text, currencies to three uppercase
+letters, dates and timestamps to finite values where applicable, and the
+key/fingerprint format. Item checks require positive quantities and
+nonnegative prices with selling price at most the list price. Allocation
+checks constrain sequence to 1 to 200, positive quantity, and acquisition cost,
+currency and provenance. The new input amounts use unrestricted NUMERIC
+plus explicit scale and bounded range checks equivalent to quantity
+NUMERIC(14,3) and money NUMERIC(14,4). Fixed-scale columns elsewhere can
+round direct SQL input before evaluating constraints. New amount checks
+instead reject excessive scale. The inventory batch has a supporting
+uq_inventory_batches_sale_scope (organization, store, listing, id).
+
+The nullable inventory_movements.sale_allocation_id is required exactly
+when movement_type is SALE. The movement must be strictly negative and
+carry no adjustment-specific metadata. The restrictive composite FK
+matches (organization, store, batch, sale_allocation_id, quantity_delta)
+against the allocation key with ledger_delta = -quantity. The conditional
+unique index on sale_allocation_id permits at most one movement per
+allocation. Services require one movement per allocation and exact item
+fulfilment, and snapshot unit cost, provenance and historical receipt currency
+from the locked batch and its receipt. Movement and cached balance changes
+are atomic, including batch closure events. The index for positive available
+FEFO batches is reused. Sales add scoped time and actor/time indexes, an
+actor FK index, and scoped listing-to-sale and batch-to-allocation indexes.
+
+Downgrade locks inventory and sales tables and rejects any sales history
+before schema changes. See [ADR-022](../decisions/022-sales-fefo.md).

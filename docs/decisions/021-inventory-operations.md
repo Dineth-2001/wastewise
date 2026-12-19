@@ -47,3 +47,5 @@ records, including no-ops. Compatible procurement history can round-trip. Ledger
 event and lifecycle record immutability is enforced through application services.
 See the [inventory API](../architecture/inventory-api.md) and
 [database schema](../architecture/database-schema.md).
+
+Opening stock, adjustments, quarantine and release now take scoped listing locks before writing batches. Future waste must use the same listing-before-batch protocol. See [ADR-022](022-sales-fefo.md).

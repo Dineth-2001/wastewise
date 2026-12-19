@@ -98,7 +98,10 @@ successful no-op. Changed and unchanged results are durable. After an opposite t
 closure an identical authorized retry returns the original result. Scope includes organization,
 store, actor and operation, so quarantine and release can independently use the same key.
 Conflicting use within one operation returns 409. These records have no automatic expiration.
-Adjustments and lifecycle operations have a streamed 16 KiB body limit.
+Adjustments and lifecycle operations have a streamed 16 KiB body limit. Sales
+write linked SALE movements, available in movement history and reconciliation.
+If a sale depletes a batch it closes with a zero_balance event. Lifecycle retries
+keep their original results after sales. [Sales API](sales-api.md)
 
 GET S/inventory/batches/{batch_id}/status-history requires store.inventory.read. List events
 newest first by per-batch sequence using limit and offset. Events record status, reason, notes,
@@ -150,6 +153,6 @@ selection for future work.
 
 ## Boundaries and errors
 
-Positive physical stock blocks retiring a store, listing, product or category even when expired or quarantined. Sales allocation, waste recording, partial-order closure, returns and receipt reversals are deferred.
+Positive physical stock blocks retiring a store, listing, product or category even when expired or quarantined. Waste recording, partial-order closure, returns and receipt reversals are deferred.
 
 The sanitized error envelope exposes a code and message. Over-receiving, invalid order state and idempotency conflicts use 409; invalid values use 422. Missing and invisible scopes have the same 404. Recognized transient database errors return 503; unexpected failures return a generic 500. [Database constraints](database-schema.md#inventory-tables) · [Receiving transaction decision](../decisions/020-inventory-receiving.md)

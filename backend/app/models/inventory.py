@@ -42,10 +42,10 @@ NOTES_CHECK = "notes IS NULL OR (notes = btrim(notes) AND length(notes) BETWEEN 
 MOVEMENT_DELTA = (
     "quantity_delta > '-Infinity'::numeric AND quantity_delta < 'Infinity'::numeric "
     "AND ((movement_type IN ('RECEIVE', 'ADJUSTMENT_IN') AND quantity_delta > 0) "
-    "OR (movement_type = 'ADJUSTMENT_OUT' AND quantity_delta < 0))"
+    "OR (movement_type IN ('ADJUSTMENT_OUT', 'SALE') AND quantity_delta < 0))"
 )
 ADJUSTMENT_FIELDS = (
-    "(movement_type = 'RECEIVE' AND reason IS NULL AND quantity_before IS NULL "
+    "(movement_type IN ('RECEIVE', 'SALE') AND reason IS NULL AND quantity_before IS NULL "
     "AND quantity_after IS NULL AND status_after IS NULL AND idempotency_key IS NULL "
     "AND request_fingerprint IS NULL AND fingerprint_version IS NULL) OR "
     "(movement_type IN ('ADJUSTMENT_IN', 'ADJUSTMENT_OUT') AND reason IS NOT NULL "
@@ -190,6 +190,13 @@ class InventoryBatch(InventoryRecord, Base):
     __tablename__ = "inventory_batches"
     __table_args__ = (
         UniqueConstraint("organization_id", "store_id", "id", name="uq_inventory_batches_scope"),
+        UniqueConstraint(
+            "organization_id",
+            "store_id",
+            "store_product_id",
+            "id",
+            name="uq_inventory_batches_sale_scope",
+        ),
         CheckConstraint(BATCH_SOURCE, name="source"),
         ForeignKeyConstraint(
             ["organization_id", "store_id", "source_type", "receipt_id"],
@@ -338,6 +345,30 @@ class InventoryMovement(InventoryRecord, Base):
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["organization_id", "store_id", "batch_id", "sale_allocation_id", "quantity_delta"],
+            [
+                "sale_allocations.organization_id",
+                "sale_allocations.store_id",
+                "sale_allocations.batch_id",
+                "sale_allocations.id",
+                "sale_allocations.ledger_delta",
+            ],
+            name="fk_inventory_movements_sale_allocation",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
+        ),
+        CheckConstraint(
+            "(movement_type = 'SALE' AND sale_allocation_id IS NOT NULL) OR "
+            "(movement_type <> 'SALE' AND sale_allocation_id IS NULL)",
+            name="sale_allocation",
+        ),
+        Index(
+            "uq_inventory_movements_sale_allocation",
+            "sale_allocation_id",
+            unique=True,
+            postgresql_where=text("sale_allocation_id IS NOT NULL"),
+        ),
         CheckConstraint(MOVEMENT_DELTA, name="delta"),
         CheckConstraint(ADJUSTMENT_FIELDS, name="adjustment_fields"),
         Index(
@@ -377,6 +408,7 @@ class InventoryMovement(InventoryRecord, Base):
     store_id: Mapped[UUID]
     batch_id: Mapped[UUID]
     movement_type: Mapped[str] = mapped_column(String(24))
+    sale_allocation_id: Mapped[UUID | None]
     quantity_delta: Mapped[Decimal] = mapped_column(Numeric(14, 3))
     performed_by: Mapped[UUID] = mapped_column(
         ForeignKey(

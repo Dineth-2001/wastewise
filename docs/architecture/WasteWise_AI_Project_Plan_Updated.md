@@ -128,7 +128,7 @@ Start with FastAPI and PostgreSQL in Docker Compose. Use synchronous route handl
 
 ## 4. System architecture
 
-The implemented backend is a layered modular monolith with health, authentication, catalogue, procurement and inventory endpoints and nineteen application tables. The [system architecture](system-architecture.md) covers
+The implemented backend is a layered modular monolith with health, authentication, catalogue, procurement and inventory endpoints and twenty-two application tables. The [system architecture](system-architecture.md) covers
 the running system, local topology and planned production architecture. The
 [backend architecture](backend-architecture.md) defines the current request path
 and dependency and transaction conventions. The [development environment](development-environment.md)
@@ -277,15 +277,15 @@ part of the implemented design.
 
 Revision `0003` implements suppliers, supplier-product terms, purchase orders and purchase
 order items. Revision `0004` adds receipt, batch and movement tables with
-receipt-specific idempotency. The four tables below are planned. IDs and foreign keys
-are UUID unless specified. Timestamps, money and quantities follow section 7.1.
+receipt-specific idempotency. Revision 0005 adds operational inventory and lifecycle
+records. Revision 0006 implements sales, sale items and sale allocations with historical
+price and acquisition-cost snapshots and exact scoped batch references. The table below
+remains planned. IDs and foreign keys are UUID unless specified. Timestamps, money and
+quantities follow section 7.1.
 [Procurement schema](database-schema.md#procurement-tables) · [Inventory schema](database-schema.md#inventory-tables)
 
 | Table | Planned columns | Key rules |
 |---|---|---|
-| sales | id PK, store_id FK, recorded_by (optional FK users), transaction_number, sold_at, created_at | UQ(store_id, transaction_number) |
-| sale_items | id PK, sale_id FK, store_product_id FK, quantity, unit_list_price, unit_selling_price | Positive quantity; nonnegative prices; matching store |
-| sale_allocations | id PK, sale_item_id FK, batch_id FK, quantity | Positive quantity; matching store/product; sum equals sale item quantity |
 | waste_records | id PK, batch_id FK, quantity, reason, notes (optional), recorded_by (optional FK users), wasted_at, created_at | Positive quantity; immutable historical record |
 
 Text lengths should be explicitly defined in ORM models (e.g. names 150–200, SKU 50, email 255, codes 30–100; free-form notes TEXT). Statuses and roles must be constrained. Purchase order statuses: draft, ordered, partially_received, received, cancelled. Batch statuses: available, quarantined, closed. Waste reasons: expired, damaged, spoiled, quality_issue, other. Organization roles are `organization_admin`, `member` and `analyst`. Store roles are `store_manager`, `inventory_staff` and `analyst`. The permission matrix is implemented for the foundation roles. See the [authentication architecture](authentication.md#exact-permission-grants).
@@ -359,7 +359,7 @@ WHERE current_quantity > 0 AND status = 'available';
 - Maintain current_quantity as a transactional cached balance. Reconcile it against SUM(quantity_delta).
 - FEFO: allocate earliest-expiring eligible batches first, then received_at and id; non-expiring batches last. Exclude expired, quarantined and depleted batches. Define sale cutoff semantics explicitly before implementation.
 - For a sale of 50 units, if the earliest batch has 40 and the next has 60, allocate 40 and 10 respectively. Create sale, items, allocations, movements and balance updates in one transaction.
-- Lock affected rows with SELECT FOR UPDATE (SQLAlchemy with_for_update), using consistent product and batch lock ordering. Reject insufficient stock and roll back the entire sale. Test concurrent receipts, sales, waste and adjustments.
+- Coordinate inventory writes on scoped listings with FOR NO KEY UPDATE before locking batches with FOR UPDATE. Lock multiple listings and batches in ascending UUID order and allocate in FEFO order. Reject insufficient sellable stock and roll back the entire sale. [Sales and FEFO](../decisions/022-sales-fefo.md)
 - Record physical waste only when disposal is confirmed. Expired inventory is unsellable but is not automatically recorded as discarded.
 - Idempotent mutation requests must not repeat stock changes. Reject reuse of a key with a different request body.
 - Preserve actual selling prices on sale items and acquisition costs on batches. Do not retroactively change historical costs.
@@ -374,8 +374,8 @@ Unversioned health and versioned authentication, catalogue, procurement and inve
 | Organizations | GET /organizations; GET/PATCH /organizations/{org_id} |
 | Stores and catalogue | Scoped stores, categories, products and store-product listings under /organizations/{org_id}, with explicit deactivation and listing reactivation. See the [catalogue endpoint matrix](catalogue-api.md#endpoints). |
 | Procurement | Scoped supplier and supplier-product management, eligible store lookups, draft, submit and cancel workflows, and per-item receiving progress. [Procurement API](procurement-api.md) |
-| Inventory | POST /organizations/{org_id}/stores/{store_id}/purchase-orders/{order_id}/receive. Store-scoped receipt, batch and movement reads. Adjustments and dedicated expiry and summary operations are planned. [Inventory API](inventory-api.md) |
-| Sales | GET/POST /sales; GET /sales/{id} |
+| Inventory | POST /organizations/{org_id}/stores/{store_id}/purchase-orders/{order_id}/receive. Store-scoped receipt, batch and movement reads. Adjustments, quarantine and release, expiry, summary and reconciliation are implemented. [Inventory API](inventory-api.md) |
+| Sales | Store-scoped GET/POST /sales and GET /sales/{id}. [Sales API](sales-api.md) |
 | Waste | GET/POST /waste-records |
 | Analytics | GET /analytics/overview, /daily-sales, /waste-trends, /waste-by-product, /expiry-summary, /inventory-value |
 | Health (unversioned) | GET /health/live; GET /health/ready (checks database connectivity only) |
@@ -522,7 +522,8 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 | 4.2. Procurement | Implemented. Supplier management, scoped purchasing terms, internal orders and term snapshots. |
 | 5.1. Inventory foundation and receiving | Implemented. Purchase-order receiving, batch balances, opening ledger movements, receipt idempotency and scoped reads. |
 | 5.2. Inventory operations | Implemented in code and revision 0005. Opening stock, adjustments, quarantine and release, history, expiry, summary and valuation, reconciliation and reusable FEFO selection. |
-| 6. Sales and waste | FEFO, atomic multi-item sales, waste recording, concurrent update and rollback tests |
+| 6.1. Sales and transactional FEFO | Atomic multi-item sales, currency-aware financial snapshots, history and listing-level concurrency guarantees in revision 0006. |
+| 6.2. Waste recording | Planned. Confirmed waste recorded with a dedicated operation and stock ledger changes. |
 | 7. Analytics and data preparation | Operational metrics, source-labelled historical sales ingestion and demo data |
 | 8. Quality and documentation | CI, full integration suite, migration checks, ADRs, API and setup documentation |
 
@@ -631,7 +632,7 @@ and Docker-based local development.
 ### Open
 
 - Confirm production hosting, database runtime privileges and operational requirements before deployment.
-- The operational schema through revision 0005 includes nineteen application tables. Sales, waste and analytical tables still need migration design and validation.
+- The operational schema through revision 0006 includes twenty-two application tables. Waste and analytical tables still need migration design and validation.
 - Define expiry-label semantics, local sale cutoff, storage-capacity units, product unit conversion and stock adjustment policies before optimization or live use.
 - Review browser cookie transport, CSRF, account recovery, onboarding and deployment safeguards before exposing authentication publicly.
 - FEFO is an allocation policy; actual batch-level sales may require explicit scanned batch identifiers in a real pilot.

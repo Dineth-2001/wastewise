@@ -672,7 +672,9 @@ def test_independent_receipts_and_quote_change_progress_concurrently(
     current = p.tenant.request("GET", order).json()
     supplier = current["supplier_id"]
     second = p.order(supplier)
-    item = p.line(second, current["items"]["items"][0]["store_product_id"], "4")
+    second_product, second_listing = p.product(f"INDEPENDENT-{uuid4().hex[:10]}")
+    p.terms(supplier, second_product, unit_cost="12.3456")
+    item = p.line(second, second_listing, "4")
     assert p.tenant.request("POST", f"{second}/submit").status_code == 200
     locked, release = Event(), Event()
     original = inventory.write_batches

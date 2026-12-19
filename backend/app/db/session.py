@@ -27,6 +27,7 @@ def build_engine(settings: Settings, *, migration: bool = False) -> Engine:
         logging_name="wastewise",
         pool_logging_name="wastewise",
         pool_pre_ping=True,
+        isolation_level="READ COMMITTED",
         hide_parameters=True,
         pool_timeout=settings.db_pool_timeout_seconds,
         connect_args={

@@ -21,6 +21,7 @@ pytestmark = pytest.mark.integration
 PROCUREMENT = {"suppliers", "supplier_products", "purchase_orders", "purchase_order_items"}
 INVENTORY = {"inventory_receipts", "inventory_batches", "inventory_movements"}
 OPERATIONS = {"inventory_batch_status_events", "inventory_batch_lifecycle_requests"}
+SALES = {"sales", "sale_items", "sale_allocations"}
 RECEIVING_KEY = "uq_purchase_order_items_receiving_scope"
 
 
@@ -33,7 +34,7 @@ def lock_empty(connection: Connection, names: set[str]) -> None:
 def compare_revision_0003(connection: Connection) -> None:
     metadata = MetaData()
     for table in Base.metadata.sorted_tables:
-        if table.name not in INVENTORY | OPERATIONS:
+        if table.name not in INVENTORY | OPERATIONS | SALES:
             table.to_metadata(metadata)
     for table_name, constraint_name in (
         ("purchase_order_items", RECEIVING_KEY),
@@ -63,14 +64,16 @@ def test_initial_migration_round_trip(
         def assert_revision(connection: Connection, revision: str) -> None:
             inspector = inspect(connection)
             auth_tables = {"auth_sessions", "refresh_tokens"}
-            expected_tables = tables if revision == "0005" else tables - INVENTORY - OPERATIONS
+            expected_tables = (
+                tables if revision == "0006" else tables - INVENTORY - OPERATIONS - SALES
+            )
             if revision in {"0001", "0002"}:
                 expected_tables -= PROCUREMENT
             if revision == "0001":
                 expected_tables -= auth_tables
             assert expected_tables <= set(inspector.get_table_names())
             assert MigrationContext.configure(connection).get_current_revision() == revision
-            if revision == "0005":
+            if revision == "0006":
                 command.check(config)
             else:
                 assert INVENTORY.isdisjoint(inspector.get_table_names())
@@ -90,7 +93,7 @@ def test_initial_migration_round_trip(
                 } == expected
 
         command.upgrade(config, "head")
-        assert_revision(connection, "0005")
+        assert_revision(connection, "0006")
         for name in sorted(tables):
             # Hold the lock through the downgrade so the preflight cannot race with inserts.
             connection.execute(text(f'LOCK TABLE "{name}" IN ACCESS EXCLUSIVE MODE'))
@@ -180,7 +183,7 @@ def test_procurement_migration_round_trip(
         def assert_schema(installed: bool) -> None:
             inspector = inspect(connection)
             actual = set(inspector.get_table_names()) - {"alembic_version"}
-            assert actual == set(Base.metadata.tables) - INVENTORY - OPERATIONS - (
+            assert actual == set(Base.metadata.tables) - INVENTORY - OPERATIONS - SALES - (
                 set() if installed else PROCUREMENT
             )
             names = {key["name"] for key in inspector.get_unique_constraints("store_products")}
@@ -295,7 +298,7 @@ def test_inventory_migration_round_trip(
         def verify(installed: bool) -> None:
             inspector = inspect(connection)
             actual = set(inspector.get_table_names()) - {"alembic_version"}
-            assert actual == set(Base.metadata.tables) - OPERATIONS - (
+            assert actual == set(Base.metadata.tables) - OPERATIONS - SALES - (
                 set() if installed else INVENTORY
             )
             assert MigrationContext.configure(connection).get_current_revision() == (
@@ -320,6 +323,7 @@ def test_inventory_migration_round_trip(
                     indexes = {i.name for i in model.indexes} - {
                         "ix_inventory_batches_fefo",
                         "uq_inventory_movements_adjustment_key",
+                        "uq_inventory_movements_sale_allocation",
                     }
                     assert {
                         index["name"]
@@ -334,6 +338,7 @@ def test_inventory_migration_round_trip(
                         "ck_inventory_receipts_currency",
                         "ck_inventory_batches_source",
                         "ck_inventory_movements_adjustment_fields",
+                        "ck_inventory_movements_sale_allocation",
                     }
                     checks |= {
                         "inventory_receipts": {"ck_inventory_receipts_order_status_after"},
@@ -358,6 +363,7 @@ def test_inventory_migration_round_trip(
                             "fk_inventory_batches_listing",
                             "fk_inventory_batches_source_receipt",
                             "fk_inventory_receipts_order",
+                            "fk_inventory_movements_sale_allocation",
                         }
                     }
                     if name == "inventory_receipts":

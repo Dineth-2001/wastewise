@@ -18,6 +18,7 @@ from app.models import (
     InventoryReceipt,
     Product,
     Store,
+    StoreProduct,
 )
 from app.repositories import inventory as repo
 from app.repositories import inventory_reports, organizations
@@ -186,6 +187,13 @@ def receive(
             raise Conflict("order_not_receivable", "Order cannot receive another delivery")
 
         lines = {line.id: line for line in orders.items(db, order)}
+        lock_inventory_listings(
+            db,
+            org_id,
+            store_id,
+            {found(lines.get(item.purchase_order_item_id)).store_product_id for item in body.items},
+        )
+        authenticated(db, cfg, token)
         received = repo.received_quantities(db, order)
         products = repo.eligible_products(
             db, order, {item.purchase_order_item_id for item in body.items}
@@ -463,6 +471,10 @@ def opening_stock(
                 opening_fingerprint(body, existing.fingerprint_version),
             )
             return opening_accepted(db, existing), True
+        lock_inventory_listings(
+            db, org_id, store_id, {item.store_product_id for item in body.items}
+        )
+        authenticated(db, cfg, token)
         products = repo.listing_products(
             db, org_id, store_id, {item.store_product_id for item in body.items}
         )
@@ -512,6 +524,26 @@ def opening_stock(
         return opening_accepted(db, receipt), False
 
 
+def lock_inventory_listings(
+    db: Session, org_id: UUID, store_id: UUID, ids: set[UUID]
+) -> dict[UUID, StoreProduct]:
+    listings = repo.lock_listings(db, org_id, store_id, ids)
+    if listings.keys() != ids:
+        raise ScopeHidden
+    return listings
+
+
+def lock_inventory_batch(
+    db: Session, org_id: UUID, store_id: UUID, batch_id: UUID
+) -> InventoryBatch:
+    listing_id = found(repo.batch_listing_id(db, org_id, store_id, batch_id))
+    lock_inventory_listings(db, org_id, store_id, {listing_id})
+    batch = found(repo.lock_batch(db, org_id, store_id, batch_id))
+    if batch.store_product_id != listing_id:
+        raise Conflict("invalid_inventory_state", "The inventory batch scope changed")
+    return batch
+
+
 def change_status(
     db: Session,
     batch: InventoryBatch,
@@ -520,13 +552,15 @@ def change_status(
     notes: str | None,
     actor: UUID,
     now: datetime,
+    *,
+    sequence: int | None = None,
 ) -> InventoryBatchStatusEvent:
     event = InventoryBatchStatusEvent(
         id=uuid4(),
         organization_id=batch.organization_id,
         store_id=batch.store_id,
         batch_id=batch.id,
-        sequence=repo.next_status_sequence(db, batch),
+        sequence=repo.next_status_sequence(db, batch) if sequence is None else sequence,
         previous_status=batch.status,
         new_status=status,
         reason=reason,
@@ -567,7 +601,7 @@ def adjust(
     with mutation(db, cfg, token, org_id, store_id, organization_lock="shared") as access:
         access.visible_store(organizations.store(db, org_id, store_id))
         access.require_store("store.inventory.adjust")
-        batch = found(repo.lock_batch(db, org_id, store_id, batch_id))
+        batch = lock_inventory_batch(db, org_id, store_id, batch_id)
         authenticated(db, cfg, token)
         existing = repo.existing_adjustment(db, org_id, store_id, access.user_id, key)
         if existing is not None:
@@ -654,7 +688,7 @@ def lifecycle(
     with mutation(db, cfg, token, org_id, store_id, organization_lock="shared") as access:
         store = access.visible_store(organizations.store(db, org_id, store_id))
         access.require_store("store.inventory.adjust")
-        batch = found(repo.lock_batch(db, org_id, store_id, batch_id))
+        batch = lock_inventory_batch(db, org_id, store_id, batch_id)
         authenticated(db, cfg, token)
         existing = repo.existing_lifecycle(db, org_id, store_id, access.user_id, operation, key)
         version = existing.fingerprint_version if existing else FINGERPRINT_VERSION

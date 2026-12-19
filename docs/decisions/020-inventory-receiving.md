@@ -34,3 +34,5 @@ Milestone 5.2 implements the receipt-source extension approved in
 [ADR-021](021-inventory-operations.md). Opening stock has no procurement
 references and shares the opening RECEIVE movement type. Procurement references
 remain mandatory for purchase-order receipts and their batches.
+
+Receiving orders its scoped listing locks by UUID after locking the purchase order. This coordinates new batches with sales candidate selection. See [ADR-022](022-sales-fefo.md).

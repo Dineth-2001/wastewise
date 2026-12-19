@@ -11,6 +11,7 @@ from app.models.inventory import (
 from app.models.organization import Organization, Store
 from app.models.procurement import PurchaseOrder, PurchaseOrderItem, Supplier, SupplierProduct
 from app.models.product import Category, Product, StoreProduct
+from app.models.sales import Sale, SaleAllocation, SaleItem
 from app.models.user import OrganizationMembership, StoreMembership, User
 
 __all__ = [
@@ -27,6 +28,9 @@ __all__ = [
     "Product",
     "PurchaseOrder",
     "PurchaseOrderItem",
+    "Sale",
+    "SaleAllocation",
+    "SaleItem",
     "Store",
     "StoreMembership",
     "StoreProduct",
