@@ -5,9 +5,9 @@ inventory, demand forecasting and inventory optimization.
 
 ## Current status
 
-Milestone 4.1 adds tenant-scoped organization, store, category, product and
-store-product management. The backend uses ten application tables through
-revision `0002`. [Current project status](docs/PROJECT_STATUS.md)
+Milestone 4.2 adds supplier management, purchasing terms, and store purchase
+orders. The backend uses fourteen application tables through revision `0003`.
+[Current project status](docs/PROJECT_STATUS.md)
 
 ## Documentation
 
@@ -20,6 +20,7 @@ revision `0002`. [Current project status](docs/PROJECT_STATUS.md)
 | [Database schema](docs/architecture/database-schema.md) | Authoritative implemented tables, constraints and indexes |
 | [Authentication](docs/architecture/authentication.md) | API contract, permission matrix, bootstrap and production requirements |
 | [Catalogue API](docs/architecture/catalogue-api.md) | Management endpoints, validation, pagination, lifecycle and scoped transactions |
+| [Procurement API](docs/architecture/procurement-api.md) | Supplier, purchasing term, and store purchase-order contracts |
 | [Development environment](docs/architecture/development-environment.md) | Host/container boundaries and database safeguards |
 | [ADR index](docs/decisions/README.md) | Accepted architectural decisions and reserved IDs |
 
@@ -48,7 +49,7 @@ backend/
     services/              # Use cases and transaction ownership
     repositories/          # Queries; no independent commits
     models/                # Foundation and authentication mappings
-  migrations/              # Alembic environment and revisions 0001 and 0002
+  migrations/              # Alembic environment and revisions 0001 through 0003
   scripts/                 # Test database provisioning and administrator bootstrap
   tests/unit/              # No real database required
   tests/integration/       # Restricted PostgreSQL test database required
@@ -210,8 +211,10 @@ uv run --locked uvicorn app.main:create_app --factory --reload
 
 - Swagger UI: <http://localhost:8000/docs>
 - OpenAPI: <http://localhost:8000/openapi.json>
-- Organization and catalogue routes use `/api/v1/organizations`. See the contract
+- Organization, catalogue, and procurement routes use `/api/v1/organizations`. See the contract
   for permissions, decimal strings and inactive-resource inspection. [Catalogue API](docs/architecture/catalogue-api.md)
+- Store-scoped procurement includes draft, submit and cancel operations, with
+  eligible supplier lookup and frozen submitted costs. [Procurement API](docs/architecture/procurement-api.md)
 - `GET /health/live`: `200 {"status":"alive"}`; no database query.
 - `GET /health/ready`: `200 {"status":"ready"}` after `SELECT 1`, or
   `503 {"detail":"Database unavailable"}`. This checks connectivity only.
@@ -241,8 +244,9 @@ uv run --locked alembic upgrade head --sql
 uv run --locked alembic upgrade head
 ```
 
-Revision `0001` creates eight foundation tables. Revision `0002` adds two authentication tables. After upgrading, `current`
-should report `0002 (head)`. Add future model imports in `app/models/__init__.py`; generate changes
+Revision `0001` creates eight foundation tables. Revision `0002` adds two authentication tables.
+Revision `0003` adds four procurement tables and the supporting store-listing key. After upgrading,
+`current` should report `0003 (head)`. Add future model imports in `app/models/__init__.py`; generate changes
 using `alembic revision --autogenerate -m "description"` and review the result.
 Never use `create_all()` or edit applied revisions.
 

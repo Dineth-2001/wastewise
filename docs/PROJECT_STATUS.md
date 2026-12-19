@@ -16,8 +16,9 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 | 3 — Authentication and authorization | Database-backed sessions, scoped permissions, operator bootstrap and Alembic revision `0002` |
 | 3.1 — Database diagnostic security correction | Sanitized connection, configuration and tooling failures with synthetic-credential regression tests |
 | 4.1 — Organization and Product Catalogue Management | Tenant-scoped organization, store and catalogue APIs, including listing reactivation, on the existing ten-table schema |
+| 4.2 — Supplier and Procurement Management | Scoped supplier and purchasing terms, internal draft/submit/cancel workflows, and four new tables in revision `0003` |
 
-**Next milestone** — 4.2, Procurement, subject to design review.
+**Next milestone** — 5, Inventory, subject to design review.
 
 ## 3. Current technology stack
 
@@ -27,10 +28,11 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 ## 4. Implemented functionality
 
 - **Backend and database** — Layered modular monolith with a FastAPI application factory, lifespan-managed engine, request-scoped sessions, liveness and database readiness endpoints. Local PostgreSQL runs in Ubuntu WSL via Docker Compose with a persistent volume and separate development, migration and test timeout settings.
-- **Tables** — Revision `0001` creates `organizations`, `stores`, `users`, `organization_memberships`, `store_memberships`, `categories`, `products` and `store_products`. Revision `0002` adds `auth_sessions` and `refresh_tokens`.
+- **Tables** — Revision `0001` creates eight foundation tables. Revision `0002` adds `auth_sessions` and `refresh_tokens`. Revision `0003` adds four procurement tables and the supporting store-product key. [Database schema](architecture/database-schema.md)
 - **Authentication and authorization** — Login, refresh, logout, logout-all and current-user endpoints. Argon2id protects passwords. Signed access tokens default to and are capped at 15 minutes. Rotating opaque refresh tokens use database-backed session checks and replay revocation. Authorization checks current organization and store grants. The member role deliberately grants `org.read` and `org.catalog.read`. Store access requires its own grant or the owning organization administrator’s override.
 - **Bootstrap and tenant isolation** — An interactive operator CLI creates the first organization and administrator only on an empty installation. Composite foreign keys enforce tenant consistency for related records. Application authorization and scoped queries enforce access.
 - **Organization and catalogue management** — Organizations support scoped reads and permitted updates. Stores, categories, products and store-product listings support scoped management and explicit deactivation. Listings can be reactivated under their original identity while their parents are active. [Catalogue API](architecture/catalogue-api.md)
+- **Procurement** — Suppliers and purchasing terms are organization-scoped. Store orders support drafts, item editing, submissions, cancellations, and terminal history inspection under existing grants. Submitted order lines preserve captured costs and ordering terms. [Procurement API](architecture/procurement-api.md)
 - **Test isolation and diagnostics** — PostgreSQL integration and migration tests require the explicit `wastewise_test` database and restricted role, verified before use. Database and signing settings are separate. Application and CLI boundaries sanitize database errors, and database parameter hiding and log controls limit credential exposure.
 
 ## 5. Current verification baseline
@@ -43,6 +45,8 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 
 **Executed for Milestone 4.1.** The full suite passed **169 tests** with one existing Starlette/httpx deprecation warning. Ruff lint and formatting and strict mypy passed across **66 Python files**, and the uv lockfile check passed. Both PostgreSQL 17 databases reported `0002 (head)` and no Alembic upgrade operations. Each contained exactly the ten application tables with the expected named check constraints. OpenAPI describes 24 management operations across 15 paths. Internal documentation links, diff whitespace, and credential-pattern checks passed.
 
+**Executed for Milestone 4.2.** The full suite passed **206 tests** with the existing Starlette/httpx deprecation warning. Ruff lint and formatting and strict mypy passed across **74 Python files**. The uv lockfile, internal documentation link, Git diff and credential-pattern checks passed. OpenAPI describes 22 procurement operations across 15 paths. The guarded migration round trip preserved foundation, authentication and catalogue sentinels. Development was then upgraded forward. Both PostgreSQL 17 databases report `0003 (head)`, fourteen application tables, and no unexpected Alembic operations.
+
 ## 6. Important architectural constraints
 
 - Services own business transaction boundaries. Repositories issue queries and locks without committing. Keep HTTP concerns in routes and validation in schemas. [Backend architecture](architecture/backend-architecture.md)
@@ -53,6 +57,7 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 ## 7. Remaining limitations and technical debt
 
 - **Catalogue write throughput** — Management writes to one organization serialize on its row. Later inventory, sales and waste work needs its own lock design. Store, category and product reactivation remain deferred. [Catalogue write serialization](decisions/018-catalogue-write-serialization.md)
+- **Procurement boundaries** — Submission records an internal order. Totals exclude taxes, freight and other fees. Future receiving must use actual receipts to guard cancellation and honor frozen orders after supplier-product retirement. [Procurement locking](decisions/019-procurement-locking.md)
 - **Public deployment prerequisites** — HTTPS, browser cookie transport and CSRF protections, rate and request-size limits, compromised-password screening and Argon2 load testing, secure account recovery, audit logging, session retention cleanup, signing-key rotation and least-privilege database roles. The current bearer/JSON transport serves local development and API clients. [Deployment boundary](architecture/authentication.md#bootstrap-and-deployment-boundary)
 - **Migration compatibility** — `/health/ready` verifies database connectivity only. Verify compatibility between the deployed application and the database migration revision before production deployment. [Backend architecture](architecture/backend-architecture.md#request-lifecycle-and-transaction-ownership)
 - **Non-blocking development limitations** — The development database still uses the local superuser. The optional API image build remains unverified. The Starlette/httpx warning remains. Debugger locals, container environment inspection and server or proxy logs sit outside application diagnostic controls. [Development environment](architecture/development-environment.md)
@@ -60,7 +65,10 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 
 ## 8. Next milestone
 
-Milestone 4.2 covers procurement, including supplier catalogue management and purchase-order workflows. Review how they will integrate with the current scoped catalogue, before designing the later stock receipt and movement workflows. Public organization creation, additional onboarding and membership administration remain deferred. The operator CLI remains the path for fresh-install bootstrap.
+Milestone 5 covers inventory batches, stock movements, receiving, adjustments,
+and reconciliation. Design how receipts reference submitted purchase-order items,
+derive received quantities, and coordinate order cancellation with inventory
+transactions. Review lock granularity before implementing high-volume writes.
 
 ## 9. Documentation map
 
@@ -72,6 +80,7 @@ Milestone 4.2 covers procurement, including supplier catalogue management and pu
 | [Database schema](architecture/database-schema.md) | Implemented tables, constraints, indexes and relationships |
 | [Authentication and authorization](architecture/authentication.md) | Session lifecycle, API contract, role matrix and deployment requirements |
 | [Catalogue API](architecture/catalogue-api.md) | Milestone 4.1 contracts, pagination, scoped writes and lifecycle rules |
+| [Procurement API](architecture/procurement-api.md) | Supplier and order contracts, pricing snapshots, and lifecycle rules |
 | [Development environment](architecture/development-environment.md) and [README](../README.md) | Database safety, local setup and verification commands |
 | [ADR index](decisions/README.md) | Accepted decisions and reserved identifiers |
 

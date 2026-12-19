@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import AuthSettings
 from app.models import Store
-from app.repositories import organizations
+from app.repositories import organizations, procurement
 from app.schemas.catalogue import (
     OrganizationPatch,
     OrganizationResponse,
@@ -16,7 +16,7 @@ from app.schemas.catalogue import (
     StoresQuery,
 )
 from app.services.authorization import ORG, STORE
-from app.services.catalogue_access import apply_patch, mutation, scope
+from app.services.catalogue_access import Conflict, apply_patch, mutation, scope
 
 
 def list_organizations(
@@ -113,4 +113,6 @@ def deactivate_store(
             organizations.store(db, org_id, store_id, lock=True), inspect=True
         )
         access.require_org("org.manage")
+        if row.is_active and procurement.blocks_store(db, org_id, store_id):
+            raise Conflict("store_has_open_orders", "Store has open purchase orders")
         row.is_active = False

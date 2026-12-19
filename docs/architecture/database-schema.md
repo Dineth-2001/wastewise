@@ -1,9 +1,9 @@
 # Implemented database schema
 
 Milestone 2 implements eight PostgreSQL tables in Alembic revision `0001`.
-Revision `0002` adds two authentication tables. Purchasing, batch inventory,
-sales, waste and analytics tables remain planned. This document describes the
-implemented schema across revisions `0001` and `0002`.
+Revision `0002` adds two authentication tables. Revision `0003` adds four
+procurement tables and a supporting store-product key. Batch inventory, receiving,
+sales, waste and analytics tables remain planned.
 [Planned database work](WasteWise_AI_Project_Plan_Updated.md#7-database-design)
 
 All columns are required unless marked nullable. All IDs and foreign-key
@@ -148,3 +148,69 @@ erDiagram
 ```
 
 See [session and token lifecycle](authentication.md#credentials-and-session-lifecycle) for revocation and retention.
+
+## Procurement tables
+
+Revision `0003` adds the tables below. Each uses `id UUID PRIMARY KEY DEFAULT
+gen_random_uuid()` and `created_at` and `updated_at` as `TIMESTAMPTZ NOT NULL
+DEFAULT now()`. ORM updates maintain `updated_at`. All fields below are required
+unless marked nullable. All IDs are UUID.
+
+| Table | Additional columns |
+| --- | --- |
+| `suppliers` | organization_id, name VARCHAR(200), nullable email VARCHAR(255), nullable phone VARCHAR(50), nullable address TEXT, is_active BOOLEAN DEFAULT true |
+| `supplier_products` | organization_id, supplier_id, product_id, unit_cost NUMERIC(14,4), lead_time_days INTEGER, minimum_order_quantity and order_multiple NUMERIC(14,3), is_active BOOLEAN DEFAULT true |
+| `purchase_orders` | organization_id, store_id, supplier_id, created_by, order_number VARCHAR(35), status VARCHAR(24) DEFAULT 'draft', currency_code CHAR(3), nullable ordered_at and cancelled_at TIMESTAMPTZ, nullable expected_delivery_date DATE |
+| `purchase_order_items` | organization_id, store_id, supplier_id, product_id, purchase_order_id, store_product_id, ordered_quantity NUMERIC(14,3), unit_cost NUMERIC(14,4), nullable minimum_order_quantity_snapshot and order_multiple_snapshot NUMERIC(14,3), nullable lead_time_days_snapshot INTEGER |
+
+All listed foreign keys restrict both parent updates and deletes.
+
+| Name | Child table and columns | Parent table and columns |
+| --- | --- | --- |
+| fk_suppliers_org | suppliers (organization_id) | organizations (id) |
+| fk_supplier_products_supplier | supplier_products (organization_id, supplier_id) | suppliers (organization_id, id) |
+| fk_supplier_products_product | supplier_products (organization_id, product_id) | products (organization_id, id) |
+| fk_purchase_orders_store | purchase_orders (organization_id, store_id) | stores (organization_id, id) |
+| fk_purchase_orders_supplier | purchase_orders (organization_id, supplier_id) | suppliers (organization_id, id) |
+| fk_purchase_orders_creator | purchase_orders (created_by) | users (id) |
+| fk_purchase_order_items_order | purchase_order_items (organization_id, store_id, supplier_id, purchase_order_id) | purchase_orders (organization_id, store_id, supplier_id, id) |
+| fk_purchase_order_items_listing | purchase_order_items (organization_id, store_id, product_id, store_product_id) | store_products (organization_id, store_id, product_id, id) |
+| fk_purchase_order_items_supplier_product | purchase_order_items (organization_id, supplier_id, product_id) | supplier_products (organization_id, supplier_id, product_id) |
+
+| Unique key or index | Columns or expression |
+| --- | --- |
+| uq_suppliers_org_id | suppliers (organization_id, id) |
+| uq_suppliers_active_name | suppliers (organization_id, lower(name)) WHERE is_active |
+| uq_supplier_products_relationship | supplier_products (organization_id, supplier_id, product_id) |
+| uq_purchase_orders_scope_id | purchase_orders (organization_id, store_id, supplier_id, id) |
+| uq_purchase_orders_store_number | purchase_orders (store_id, order_number) |
+| uq_purchase_order_items_product | purchase_order_items (purchase_order_id, product_id) |
+| uq_store_products_procurement_scope | store_products (organization_id, store_id, product_id, id) |
+
+Additional non-unique indexes support foreign-key lookups and scoped queries.
+
+| Index | Columns |
+| --- | --- |
+| ix_supplier_products_org_product | organization_id, product_id |
+| ix_purchase_orders_creator | created_by |
+| ix_purchase_orders_store_created | organization_id, store_id, created_at, id |
+| ix_purchase_orders_store_status | organization_id, store_id, status, created_at, id |
+| ix_purchase_orders_supplier_status | organization_id, supplier_id, status |
+| ix_purchase_order_items_listing | organization_id, store_id, store_product_id |
+| ix_purchase_order_items_org_product | organization_id, product_id, purchase_order_id |
+| ix_purchase_order_items_supplier_product | organization_id, supplier_id, product_id |
+
+The check names use `ck_<table>_<suffix>`.
+
+| Table | Suffixes and rules |
+| --- | --- |
+| suppliers | name requires a trimmed, nonempty name. |
+| supplier_products | unit_cost permits finite nonnegative costs, lead_time requires a nonnegative integer, and min_qty and multiple require finite positive values. |
+| purchase_orders | number requires PO- plus 32 uppercase hexadecimal characters. currency requires three uppercase ASCII letters. status allows draft, ordered, partially_received, received, or cancelled. state_times requires both event timestamps null for draft, only ordered_at for ordered and receipt states, and cancelled_at for cancelled. Non-null event timestamps must be finite and on or after creation. Cancellation must be on or after ordering when both are present. delivery_date permits null or a finite date. |
+| purchase_order_items | qty and cost require finite positive quantities and finite nonnegative costs. terms requires either three null snapshots or three present valid snapshots. When present, the lead time is nonnegative, minimum and multiple are finite and positive, and ordered quantity meets both terms. |
+
+The service enforces active-state eligibility, store-local dates, whole-unit terms
+where applicable, and complete snapshots on every submitted item in the
+submission transaction. Totals derive from order items. Future receiving must
+use actual inventory receipts for received quantities and preserve the order's
+historical costs. [Procurement API](procurement-api.md)

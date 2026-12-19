@@ -24,6 +24,10 @@ The preliminary credential and membership checks avoid locking organizations out
 
 The organization lock covers product and category mutations, store deactivation, and listing assignment, update, deactivation and reactivation. Lifecycle dependency checks run under that lock. Active listings in active stores block product deactivation. Listings retained under inactive stores retain their identities and flags. Future store reactivation must validate the retained listings and keep listings for inactive products or categories unavailable.
 
+Milestone 4.2 adds outstanding-order checks under the same exclusive catalogue
+lock. Procurement takes a shared lock on the organization, which conflicts with
+catalogue retirement. [Procurement locking](019-procurement-locking.md)
+
 ## Consequences
 
 Writes against distinct organizations can proceed independently for distinct users. Management writes within one tenant wait behind each other even when they edit unrelated catalogue rows. Keep these transactions short. This decision covers the Milestone 4.1 management paths. Future inventory, sales and waste workflows need their own lock granularity and ordering review, where finer-grained locks may be necessary for throughput. Direct database maintenance must coordinate with the same invariant checks. [Catalogue API](../architecture/catalogue-api.md)

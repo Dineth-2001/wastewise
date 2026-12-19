@@ -62,6 +62,12 @@ Categories, products, and listings can be inspected within the applicable active
 - Listing deactivation preserves the row and its identity. Reactivation restores the same ID, requires active parents, and returns the existing resource if it is already active.
 - Repeated deactivation succeeds only within the action's authorized scope. Category, product and store reactivation are deferred. Future store reactivation must validate retained listings before restoring access and must keep listings for inactive products or categories unavailable.
 
+Procurement adds retirement checks. Stores with draft, ordered or partially
+received orders cannot be deactivated. Listings and products with ordered or
+partially received items cannot be deactivated. Draft items can retain an
+ineligible listing and remain removable. Supplier-product relationships alone
+do not block product deactivation. [Procurement lifecycle](procurement-api.md#lifecycle-and-history)
+
 ## Error responses
 
 API errors use a detail object with code and message. An invalid session returns 401. A visible scope with insufficient permission returns 403. Missing and invisible resources return the same 404. Recognized lifecycle and uniqueness conflicts return 409. Invalid inputs and invalid merged thresholds return 422. Recognized connection, pool, or transient database failures return 503. Unexpected database failures, including unknown integrity constraints, and unexpected internal failures return a generic 500. Responses omit the original inputs, exceptions, SQL, and database diagnostics.

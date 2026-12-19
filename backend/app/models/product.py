@@ -88,6 +88,13 @@ class Product(Base):
 class StoreProduct(Base):
     __tablename__ = "store_products"
     __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "store_id",
+            "product_id",
+            "id",
+            name="uq_store_products_procurement_scope",
+        ),
         UniqueConstraint("store_id", "product_id", name="uq_store_products_store_product"),
         ForeignKeyConstraint(
             ["organization_id", "store_id"],

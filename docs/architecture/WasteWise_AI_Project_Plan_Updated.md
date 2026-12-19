@@ -128,7 +128,7 @@ Start with FastAPI and PostgreSQL in Docker Compose. Use synchronous route handl
 
 ## 4. System architecture
 
-The implemented backend is a layered modular monolith with health, authentication and catalogue management endpoints, eight foundation tables and two authentication tables. The [system architecture](system-architecture.md) covers
+The implemented backend is a layered modular monolith with health, authentication, catalogue and procurement endpoints and fourteen application tables. The [system architecture](system-architecture.md) covers
 the running system, local topology and planned production architecture. The
 [backend architecture](backend-architecture.md) defines the current request path
 and dependency and transaction conventions. The [development environment](development-environment.md)
@@ -275,15 +275,13 @@ is authoritative for columns, constraints, indexes and relationships. Tenant-sco
 composite foreign keys, canonical identifiers and controlled roles and units are
 part of the implemented design.
 
-The ten tables below are planned. IDs and foreign keys are UUID unless
-specified. Timestamps, money and quantities follow ?7.1.
+Revision `0003` implements suppliers, supplier-product terms, purchase orders and purchase
+order items. Order items preserve costs and submitted terms and enforce scoped
+relationships. The six tables below are planned. IDs and foreign keys are UUID
+unless specified. Timestamps, money and quantities follow section 7.1. [Procurement schema](database-schema.md#procurement-tables)
 
 | Table | Planned columns | Key rules |
 |---|---|---|
-| suppliers | id PK, organization_id FK, name, email (optional), phone (optional), address (optional), is_active, created_at | Tenant scoped |
-| supplier_products | id PK, supplier_id FK, product_id FK, unit_cost, lead_time_days INTEGER, minimum_order_quantity, order_multiple, updated_at | UQ(supplier_id, product_id); same tenant; positive order multiple |
-| purchase_orders | id PK, store_id FK, supplier_id FK, created_by FK users, order_number, status, ordered_at (optional), expected_delivery_date (optional), created_at | UQ(store_id, order_number); supplier must belong to tenant |
-| purchase_order_items | id PK, purchase_order_id FK, store_product_id FK, ordered_quantity, unit_cost | Positive quantity; matching store and supplier catalog |
 | inventory_batches | id PK, store_product_id FK, purchase_order_item_id (optional FK), batch_number, initial_quantity, current_quantity, unit_cost, manufactured_date (optional), expiry_date (optional for nonperishables), received_at, status, created_at, updated_at | Positive initial quantity; nonnegative balance; required expiry for perishables; matching PO item |
 | inventory_movements | id PK, batch_id FK, movement_type, quantity_delta, sale_allocation_id (optional FK), waste_record_id (optional FK), performed_by (optional FK users), notes (optional), occurred_at, created_at | Nonzero signed delta; immutable; matching source and batch |
 | sales | id PK, store_id FK, recorded_by (optional FK users), transaction_number, sold_at, created_at | UQ(store_id, transaction_number) |
@@ -296,8 +294,8 @@ Text lengths should be explicitly defined in ORM models (e.g. names 150–200, S
 ### 7.3 Planned relationships
 
 The [implemented ER diagrams](database-schema.md#relationships) cover foundation revision
-`0001` and authentication revision `0002`. The conceptual diagram below shows future transaction and procurement
-relationships, including their links to foundation tables.
+`0001` and authentication revision `0002`. The [procurement schema](database-schema.md#procurement-tables)
+describes revision `0003`. The conceptual diagram below includes future transaction relationships.
 
 ```mermaid
 erDiagram
@@ -369,14 +367,14 @@ WHERE current_quantity > 0 AND status = 'available';
 
 ### 7.7 REST API contract
 
-Unversioned health and versioned authentication and catalogue management routes are implemented. Further business endpoints are planned under `/api/v1`. The [catalogue API](catalogue-api.md) records the management contracts and shared conventions.
+Unversioned health and versioned authentication, catalogue and procurement routes are implemented. Further business endpoints are planned under `/api/v1`. The [catalogue API](catalogue-api.md) records the management contracts and shared conventions.
 
 | Module | Endpoints (relative to prefix) |
 |---|---|
 | Authentication | POST /auth/login, /auth/refresh, /auth/logout, /auth/logout-all; GET /auth/me |
 | Organizations | GET /organizations; GET/PATCH /organizations/{org_id} |
 | Stores and catalogue | Scoped stores, categories, products and store-product listings under /organizations/{org_id}, with explicit deactivation and listing reactivation. See the [catalogue endpoint matrix](catalogue-api.md#endpoints). |
-| Procurement | GET/POST /suppliers; POST /supplier-products; GET/POST /purchase-orders; GET /purchase-orders/{id}; POST /purchase-orders/{id}/submit, /receive, /cancel |
+| Procurement | Scoped supplier and supplier-product management, eligible store lookups, and draft, submit and cancel workflows. Receiving is scheduled for Milestone 5. [Procurement API](procurement-api.md) |
 | Inventory | POST /inventory/receipts, /inventory/adjustments; GET /inventory/batches, /inventory/batches/{id}, /inventory/summary, /inventory/expiring, /inventory/movements |
 | Sales | GET/POST /sales; GET /sales/{id} |
 | Waste | GET/POST /waste-records |
@@ -522,7 +520,7 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 | 3. Authentication and authorization | Implemented. Database-backed sessions, refresh rotation, scoped grants, administrator bootstrap and PostgreSQL concurrency tests. |
 | 3.1. Database diagnostic security correction | Complete. Sanitized database diagnostics and synthetic-credential regression tests. |
 | 4.1. Organization and Product Catalogue Management | Implemented. Scoped organization retrieval and permitted updates, stores, categories, products and store listings. Organization creation and additional onboarding are deferred. |
-| 4.2. Procurement | Planned. Supplier catalog, purchase order state transitions and tests. |
+| 4.2. Procurement | Implemented. Supplier management, scoped purchasing terms, internal orders and term snapshots. |
 | 5. Inventory | Batches, ledger, receiving, adjustments, expiry queries, idempotency and reconciliation |
 | 6. Sales and waste | FEFO, atomic multi-item sales, waste recording, concurrent update and rollback tests |
 | 7. Analytics and data preparation | Operational metrics, source-labelled historical sales ingestion and demo data |

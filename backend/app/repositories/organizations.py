@@ -79,6 +79,15 @@ def organization(db: Session, org_id: UUID, *, lock: bool = False) -> Organizati
     return db.scalar(statement)
 
 
+def lock_shared_organization(db: Session, org_id: UUID) -> Organization | None:
+    return db.scalar(
+        select(Organization)
+        .where(Organization.id == org_id, Organization.is_active)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    )
+
+
 def store(db: Session, org_id: UUID, store_id: UUID, *, lock: bool = False) -> Store | None:
     statement = select(Store).where(Store.organization_id == org_id, Store.id == store_id)
     if lock:

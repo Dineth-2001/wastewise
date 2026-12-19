@@ -2,6 +2,7 @@
 
 from app.models.auth import AuthSession, RefreshToken
 from app.models.organization import Organization, Store
+from app.models.procurement import PurchaseOrder, PurchaseOrderItem, Supplier, SupplierProduct
 from app.models.product import Category, Product, StoreProduct
 from app.models.user import OrganizationMembership, StoreMembership, User
 
@@ -12,8 +13,12 @@ __all__ = [
     "Organization",
     "OrganizationMembership",
     "Product",
+    "PurchaseOrder",
+    "PurchaseOrderItem",
     "Store",
     "StoreMembership",
     "StoreProduct",
+    "Supplier",
+    "SupplierProduct",
     "User",
 ]

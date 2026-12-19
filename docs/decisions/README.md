@@ -19,6 +19,7 @@ contemporaneous decision record.
 | [ADR-016](016-soft-deactivation.md) | Deactivate master data and restrict referenced deletion | Accepted and implemented |
 | [ADR-017](017-stateful-authentication.md) | Database-backed authentication sessions and scoped grants | Accepted and implemented |
 | [ADR-018](018-catalogue-write-serialization.md) | Serialize management writes within each organization | Accepted and implemented |
+| [ADR-019](019-procurement-locking.md) | Coordinate procurement writes with catalogue lifecycle | Accepted and implemented |
 
 Rationale in the ADRs is reconstructed from the project plan and implementation
 where earlier records did not capture the discussion. Reserved identifiers remain

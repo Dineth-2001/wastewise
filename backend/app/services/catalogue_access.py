@@ -2,6 +2,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
 import psycopg
@@ -35,11 +36,28 @@ UNIQUE_ERRORS = {
     "uq_categories_organization_name": ("duplicate_category_name", "Category name already exists"),
     "uq_products_organization_sku": ("duplicate_sku", "Product SKU already exists"),
     "uq_store_products_store_product": ("duplicate_listing", "Store listing already exists"),
+    "uq_suppliers_active_name": ("duplicate_supplier_name", "Active supplier name already exists"),
+    "uq_supplier_products_relationship": (
+        "duplicate_supplier_product",
+        "Supplier product already exists",
+    ),
+    "uq_purchase_orders_store_number": (
+        "duplicate_order_number",
+        "Purchase order number already exists",
+    ),
+    "uq_purchase_order_items_product": ("duplicate_order_item", "Product is already on this order"),
 }
 REFERENCE_ERRORS = {
     "fk_products_organization_category",
     "fk_store_products_organization_store",
     "fk_store_products_organization_product",
+    "fk_supplier_products_product",
+    "fk_supplier_products_supplier",
+    "fk_purchase_orders_store",
+    "fk_purchase_orders_supplier",
+    "fk_purchase_order_items_order",
+    "fk_purchase_order_items_listing",
+    "fk_purchase_order_items_supplier_product",
 }
 CHECK_ERRORS = {
     "ck_organizations_name_nonblank",
@@ -57,6 +75,14 @@ CHECK_ERRORS = {
     "ck_store_products_safety_stock",
     "ck_store_products_max_stock",
     "ck_store_products_max_stock_thresholds",
+    "ck_suppliers_name",
+    "ck_supplier_products_unit_cost",
+    "ck_supplier_products_lead_time",
+    "ck_supplier_products_min_qty",
+    "ck_supplier_products_multiple",
+    "ck_purchase_orders_delivery_date",
+    "ck_purchase_order_items_qty",
+    "ck_purchase_order_items_cost",
 }
 
 
@@ -77,6 +103,7 @@ def translate_integrity(exc: IntegrityError) -> CatalogueError | ScopeHidden | N
 class Access:
     organization: Organization
     org_role: str
+    user_id: UUID
     store_role: str | None = None
 
     def allows_org(self, permission: str) -> bool:
@@ -108,9 +135,19 @@ class Access:
 
 
 def scope(
-    db: Session, user_id: UUID, org_id: UUID, store_id: UUID | None = None, *, lock: bool = False
+    db: Session,
+    user_id: UUID,
+    org_id: UUID,
+    store_id: UUID | None = None,
+    *,
+    lock: bool = False,
+    organization_lock: Literal["shared", "exclusive"] = "exclusive",
 ) -> Access:
-    org = organizations.organization(db, org_id, lock=lock)
+    org = (
+        organizations.lock_shared_organization(db, org_id)
+        if lock and organization_lock == "shared"
+        else organizations.organization(db, org_id, lock=lock)
+    )
     if org is None:
         raise ScopeHidden
     org_role = organizations.organization_membership(db, org_id, user_id, lock=lock)
@@ -121,12 +158,18 @@ def scope(
         if store_id is not None and org_role != "organization_admin"
         else None
     )
-    return Access(org, org_role, store_role)
+    return Access(org, org_role, user_id, store_role)
 
 
 @contextmanager
 def mutation(
-    db: Session, cfg: AuthSettings, token: str, org_id: UUID, store_id: UUID | None = None
+    db: Session,
+    cfg: AuthSettings,
+    token: str,
+    org_id: UUID,
+    store_id: UUID | None = None,
+    *,
+    organization_lock: Literal["shared", "exclusive"] = "exclusive",
 ) -> Iterator[Access]:
     try:
         current_user, current_session = authenticated(db, cfg, token)
@@ -138,7 +181,7 @@ def mutation(
         record = lock_session(db, sid)
         if not live(user, record, datetime.now(UTC)):
             raise AuthError
-        access = scope(db, uid, org_id, store_id, lock=True)
+        access = scope(db, uid, org_id, store_id, lock=True, organization_lock=organization_lock)
         decode(cfg, token)
         if not live(user, record, datetime.now(UTC)):
             raise AuthError

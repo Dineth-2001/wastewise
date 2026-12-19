@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 from decimal import Decimal
 from functools import lru_cache
-from typing import Annotated, ClassVar, Literal, Self, TypeVar
+from typing import Annotated, ClassVar, Literal, Self
 from uuid import UUID
 from zoneinfo import available_timezones
 
@@ -218,10 +218,7 @@ class ListingResponse(Resource):
         return format(value, ".3f") if value is not None else None
 
 
-Item = TypeVar("Item", bound=Resource)
-
-
-class Page[Item: Resource](BaseModel):
+class Page[Item](BaseModel):
     items: list[Item]
     total: int
     limit: int
