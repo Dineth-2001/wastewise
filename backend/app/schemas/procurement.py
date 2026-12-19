@@ -245,5 +245,14 @@ class ItemResponse(Record):
         return format(value, ".3f") if value is not None else None
 
 
+class OrderItemProgress(ItemResponse):
+    received_quantity: Decimal
+    outstanding_quantity: Decimal
+
+    @field_serializer("received_quantity", "outstanding_quantity", when_used="json")
+    def progress_text(self, value: Decimal) -> str:
+        return format(value, ".3f")
+
+
 class OrderDetail(OrderResponse):
-    items: Page[ItemResponse]
+    items: Page[OrderItemProgress]

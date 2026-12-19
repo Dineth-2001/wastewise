@@ -128,7 +128,7 @@ Start with FastAPI and PostgreSQL in Docker Compose. Use synchronous route handl
 
 ## 4. System architecture
 
-The implemented backend is a layered modular monolith with health, authentication, catalogue and procurement endpoints and fourteen application tables. The [system architecture](system-architecture.md) covers
+The implemented backend is a layered modular monolith with health, authentication, catalogue, procurement and inventory endpoints and seventeen application tables. The [system architecture](system-architecture.md) covers
 the running system, local topology and planned production architecture. The
 [backend architecture](backend-architecture.md) defines the current request path
 and dependency and transaction conventions. The [development environment](development-environment.md)
@@ -257,7 +257,7 @@ If possible, obtain anonymized sales and waste records from a local grocery stor
 
 ### 7.1 Scope and conventions
 
-Use a normalized PostgreSQL operational database with batch-level inventory, multiple organizations and stores, and an auditable stock movement ledger. Start with the 18 core tables below, adding supporting tables when their features are implemented.
+Use a normalized PostgreSQL operational database with batch-level inventory, multiple organizations and stores, and an auditable stock movement ledger. Introduce core and supporting tables as their workflows are implemented.
 
 - UUID primary keys; snake_case plural table names.
 - NUMERIC(14,4) for money and NUMERIC(14,3) for quantities; Python Decimal, not float. Enforce whole units for count-based products.
@@ -276,14 +276,13 @@ composite foreign keys, canonical identifiers and controlled roles and units are
 part of the implemented design.
 
 Revision `0003` implements suppliers, supplier-product terms, purchase orders and purchase
-order items. Order items preserve costs and submitted terms and enforce scoped
-relationships. The six tables below are planned. IDs and foreign keys are UUID
-unless specified. Timestamps, money and quantities follow section 7.1. [Procurement schema](database-schema.md#procurement-tables)
+order items. Revision `0004` adds receipt, batch and movement tables with
+receipt-specific idempotency. The four tables below are planned. IDs and foreign keys
+are UUID unless specified. Timestamps, money and quantities follow section 7.1.
+[Procurement schema](database-schema.md#procurement-tables) · [Inventory schema](database-schema.md#inventory-tables)
 
 | Table | Planned columns | Key rules |
 |---|---|---|
-| inventory_batches | id PK, store_product_id FK, purchase_order_item_id (optional FK), batch_number, initial_quantity, current_quantity, unit_cost, manufactured_date (optional), expiry_date (optional for nonperishables), received_at, status, created_at, updated_at | Positive initial quantity; nonnegative balance; required expiry for perishables; matching PO item |
-| inventory_movements | id PK, batch_id FK, movement_type, quantity_delta, sale_allocation_id (optional FK), waste_record_id (optional FK), performed_by (optional FK users), notes (optional), occurred_at, created_at | Nonzero signed delta; immutable; matching source and batch |
 | sales | id PK, store_id FK, recorded_by (optional FK users), transaction_number, sold_at, created_at | UQ(store_id, transaction_number) |
 | sale_items | id PK, sale_id FK, store_product_id FK, quantity, unit_list_price, unit_selling_price | Positive quantity; nonnegative prices; matching store |
 | sale_allocations | id PK, sale_item_id FK, batch_id FK, quantity | Positive quantity; matching store/product; sum equals sale item quantity |
@@ -325,7 +324,7 @@ The diagram is conceptual; actor foreign keys and tenant consistency keys are om
 | Table | Important fields / purpose |
 |---|---|
 | Authentication sessions (implemented) | Revision `0002` adds auth_sessions and refresh_tokens. See the [schema](database-schema.md#authentication-tables). |
-| idempotency_keys | tenant/store scope, operation, key, request_hash, result reference; unique scoped key |
+| Future mutation idempotency | Sales and waste need operation-specific or shared storage based on their contracts. Receiving persists its key and fingerprint on the receipt. |
 | data_sources | id, name, source_type, version; distinguish real, public and synthetic observations |
 | daily_sales_history | store_product_id, date, quantity_sold, price (optional), promotion (optional), data_source_id; unique source/product/date grain |
 | daily_inventory_snapshots | store_product_id, date, opening_stock, closing_stock, stockout_duration (optional), data_source_id |
@@ -355,7 +354,7 @@ WHERE current_quantity > 0 AND status = 'available';
 
 ### 7.6 Inventory business rules
 
-- Receive stock by creating a batch and a positive RECEIVE movement atomically. Record partial purchase-order receipts and reject unauthorized over-receipt.
+- Receive stock by creating receipt-linked batches and a positive RECEIVE movement per batch atomically. Derive purchase-order progress from original batch quantities and reject over-receiving.
 - Every stock change creates an immutable movement: RECEIVE, SALE, WASTE, RETURN, ADJUSTMENT_IN or ADJUSTMENT_OUT. Corrections use compensating movements rather than rewriting history. Full returns workflows can be deferred.
 - Maintain current_quantity as a transactional cached balance. Reconcile it against SUM(quantity_delta).
 - FEFO: allocate earliest-expiring eligible batches first, then received_at and id; non-expiring batches last. Exclude expired, quarantined and depleted batches. Define sale cutoff semantics explicitly before implementation.
@@ -367,15 +366,15 @@ WHERE current_quantity > 0 AND status = 'available';
 
 ### 7.7 REST API contract
 
-Unversioned health and versioned authentication, catalogue and procurement routes are implemented. Further business endpoints are planned under `/api/v1`. The [catalogue API](catalogue-api.md) records the management contracts and shared conventions.
+Unversioned health and versioned authentication, catalogue, procurement and inventory routes are implemented. Further business endpoints are planned under `/api/v1`. The [catalogue API](catalogue-api.md) records the management contracts and shared conventions.
 
 | Module | Endpoints (relative to prefix) |
 |---|---|
 | Authentication | POST /auth/login, /auth/refresh, /auth/logout, /auth/logout-all; GET /auth/me |
 | Organizations | GET /organizations; GET/PATCH /organizations/{org_id} |
 | Stores and catalogue | Scoped stores, categories, products and store-product listings under /organizations/{org_id}, with explicit deactivation and listing reactivation. See the [catalogue endpoint matrix](catalogue-api.md#endpoints). |
-| Procurement | Scoped supplier and supplier-product management, eligible store lookups, and draft, submit and cancel workflows. Receiving is scheduled for Milestone 5. [Procurement API](procurement-api.md) |
-| Inventory | POST /inventory/receipts, /inventory/adjustments; GET /inventory/batches, /inventory/batches/{id}, /inventory/summary, /inventory/expiring, /inventory/movements |
+| Procurement | Scoped supplier and supplier-product management, eligible store lookups, draft, submit and cancel workflows, and per-item receiving progress. [Procurement API](procurement-api.md) |
+| Inventory | POST /organizations/{org_id}/stores/{store_id}/purchase-orders/{order_id}/receive. Store-scoped receipt, batch and movement reads. Adjustments and dedicated expiry and summary operations are planned. [Inventory API](inventory-api.md) |
 | Sales | GET/POST /sales; GET /sales/{id} |
 | Waste | GET/POST /waste-records |
 | Analytics | GET /analytics/overview, /daily-sales, /waste-trends, /waste-by-product, /expiry-summary, /inventory-value |
@@ -521,7 +520,8 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 | 3.1. Database diagnostic security correction | Complete. Sanitized database diagnostics and synthetic-credential regression tests. |
 | 4.1. Organization and Product Catalogue Management | Implemented. Scoped organization retrieval and permitted updates, stores, categories, products and store listings. Organization creation and additional onboarding are deferred. |
 | 4.2. Procurement | Implemented. Supplier management, scoped purchasing terms, internal orders and term snapshots. |
-| 5. Inventory | Batches, ledger, receiving, adjustments, expiry queries, idempotency and reconciliation |
+| 5.1. Inventory foundation and receiving | Implemented. Purchase-order receiving, batch balances, opening ledger movements, receipt idempotency and scoped reads. |
+| 5.2. Inventory operations | Planned. Adjustments, quarantine, expiry queries, summaries and reconciliation. |
 | 6. Sales and waste | FEFO, atomic multi-item sales, waste recording, concurrent update and rollback tests |
 | 7. Analytics and data preparation | Operational metrics, source-labelled historical sales ingestion and demo data |
 | 8. Quality and documentation | CI, full integration suite, migration checks, ADRs, API and setup documentation |

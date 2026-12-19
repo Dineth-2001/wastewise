@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import AuthSettings
 from app.models import Category, Product, StoreProduct
-from app.repositories import catalogue, organizations, procurement
+from app.repositories import catalogue, inventory, organizations, procurement
 from app.schemas.catalogue import (
     CategoriesQuery,
     CategoryCreate,
@@ -137,6 +137,8 @@ def deactivate_category(
     with mutation(db, cfg, token, org_id) as access:
         row = visible(catalogue.category(db, org_id, category_id, lock=True), include_inactive=True)
         access.require_org("org.catalog.write")
+        if row.is_active and inventory.has_stock(db, org_id, category_id=category_id):
+            raise Conflict("category_has_stock", "Category has positive physical inventory")
         if row.is_active and catalogue.category_has_active_products(db, org_id, category_id):
             raise Conflict("category_in_use", "Category has active products")
         row.is_active = False
@@ -202,6 +204,8 @@ def deactivate_product(
     with mutation(db, cfg, token, org_id) as access:
         row = product_detail(db, org_id, product_id, include_inactive=True, lock=True)
         access.require_org("org.catalog.write")
+        if row.is_active and inventory.has_stock(db, org_id, product_id=product_id):
+            raise Conflict("product_has_stock", "Product has positive physical inventory")
         if row.is_active and catalogue.product_has_active_listings(db, org_id, product_id):
             raise Conflict("product_in_use", "Product has an active listing in an active store")
         if row.is_active and procurement.outstanding_items(db, org_id, product_id=product_id):
@@ -300,6 +304,10 @@ def deactivate_listing(
         require_listing_store(db, access, org_id, store_id)
         row = listing_detail(db, org_id, store_id, listing_id, include_inactive=True, lock=True)
         access.require_store("store.catalog.write")
+        if row.is_active and inventory.has_stock(
+            db, org_id, store_id=store_id, listing_id=listing_id
+        ):
+            raise Conflict("listing_has_stock", "Listing has positive physical inventory")
         if row.is_active and procurement.outstanding_items(db, org_id, listing=row):
             raise Conflict("listing_has_open_orders", "Listing has outstanding purchase orders")
         row.is_active = False

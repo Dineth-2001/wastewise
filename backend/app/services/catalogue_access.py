@@ -32,6 +32,10 @@ class Conflict(CatalogueError):
 
 
 UNIQUE_ERRORS = {
+    "uq_inventory_receipts_idempotency": (
+        "idempotency_conflict",
+        "This idempotency key was used for a different receipt",
+    ),
     "uq_stores_organization_code": ("duplicate_store_code", "Store code already exists"),
     "uq_categories_organization_name": ("duplicate_category_name", "Category name already exists"),
     "uq_products_organization_sku": ("duplicate_sku", "Product SKU already exists"),

@@ -28,6 +28,10 @@ Milestone 4.2 adds outstanding-order checks under the same exclusive catalogue
 lock. Procurement takes a shared lock on the organization, which conflicts with
 catalogue retirement. [Procurement locking](019-procurement-locking.md)
 
+Receiving also takes a shared organization lock. Catalogue retirement checks
+positive physical stock under its exclusive lock, including after an order
+becomes fully received. [Receiving locking](020-inventory-receiving.md)
+
 ## Consequences
 
 Writes against distinct organizations can proceed independently for distinct users. Management writes within one tenant wait behind each other even when they edit unrelated catalogue rows. Keep these transactions short. This decision covers the Milestone 4.1 management paths. Future inventory, sales and waste workflows need their own lock granularity and ordering review, where finer-grained locks may be necessary for throughput. Direct database maintenance must coordinate with the same invariant checks. [Catalogue API](../architecture/catalogue-api.md)

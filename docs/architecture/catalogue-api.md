@@ -68,6 +68,12 @@ partially received items cannot be deactivated. Draft items can retain an
 ineligible listing and remain removable. Supplier-product relationships alone
 do not block product deactivation. [Procurement lifecycle](procurement-api.md#lifecycle-and-history)
 
+Positive physical inventory blocks store, listing, product and category
+deactivation regardless of expiry, batch status or intervening catalogue
+flags. This remains true after the final receipt completes the purchase order.
+Retired-store inventory history has its own read-only opt-in.
+[Inventory lifecycle](inventory-api.md#boundaries-and-errors)
+
 ## Error responses
 
 API errors use a detail object with code and message. An invalid session returns 401. A visible scope with insufficient permission returns 403. Missing and invisible resources return the same 404. Recognized lifecycle and uniqueness conflicts return 409. Invalid inputs and invalid merged thresholds return 422. Recognized connection, pool, or transient database failures return 503. Unexpected database failures, including unknown integrity constraints, and unexpected internal failures return a generic 500. Responses omit the original inputs, exceptions, SQL, and database diagnostics.

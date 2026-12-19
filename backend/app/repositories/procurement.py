@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     Category,
+    InventoryBatch,
     Product,
     PurchaseOrder,
     PurchaseOrderItem,
@@ -452,7 +453,7 @@ def order_detail(
     query: OrderDetailQuery,
     visible: ColumnElement[bool],
     terminal_only: bool,
-) -> Sequence[tuple[PurchaseOrder, int, Decimal, PurchaseOrderItem | None, UUID | None]]:
+) -> Sequence[tuple[PurchaseOrder, int, Decimal, PurchaseOrderItem | None, UUID | None, Decimal]]:
     page = (
         select(PurchaseOrderItem.id)
         .where(
@@ -466,8 +467,19 @@ def order_detail(
         .subquery()
     )
     count, amount = count_and_amount()
+    received = (
+        select(func.coalesce(func.sum(InventoryBatch.initial_quantity), Decimal("0.000")))
+        .where(
+            InventoryBatch.organization_id == PurchaseOrderItem.organization_id,
+            InventoryBatch.store_id == PurchaseOrderItem.store_id,
+            InventoryBatch.purchase_order_id == PurchaseOrderItem.purchase_order_id,
+            InventoryBatch.purchase_order_item_id == PurchaseOrderItem.id,
+        )
+        .correlate(PurchaseOrderItem)
+        .scalar_subquery()
+    )
     statement = (
-        select(PurchaseOrder, count, amount, PurchaseOrderItem, supplier_product_id())
+        select(PurchaseOrder, count, amount, PurchaseOrderItem, supplier_product_id(), received)
         .select_from(PurchaseOrder)
         .outerjoin(page, true())
         .outerjoin(PurchaseOrderItem, PurchaseOrderItem.id == page.c.id)

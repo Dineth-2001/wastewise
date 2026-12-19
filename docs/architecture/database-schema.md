@@ -2,8 +2,9 @@
 
 Milestone 2 implements eight PostgreSQL tables in Alembic revision `0001`.
 Revision `0002` adds two authentication tables. Revision `0003` adds four
-procurement tables and a supporting store-product key. Batch inventory, receiving,
-sales, waste and analytics tables remain planned.
+procurement tables and a supporting store-product key. Revision `0004` adds
+receipts, inventory batches, movements and the supporting order-item key.
+Sales, waste and analytics tables remain planned.
 [Planned database work](WasteWise_AI_Project_Plan_Updated.md#7-database-design)
 
 All columns are required unless marked nullable. All IDs and foreign-key
@@ -214,3 +215,64 @@ where applicable, and complete snapshots on every submitted item in the
 submission transaction. Totals derive from order items. Future receiving must
 use actual inventory receipts for received quantities and preserve the order's
 historical costs. [Procurement API](procurement-api.md)
+
+## Inventory tables
+
+All three tables have `id UUID PRIMARY KEY DEFAULT gen_random_uuid()` and
+`created_at TIMESTAMPTZ NOT NULL DEFAULT now()`. All ID columns below are UUID.
+All columns are required unless marked nullable.
+
+| Table | Additional columns |
+| --- | --- |
+| inventory_receipts | organization_id, store_id, purchase_order_id, supplier_id, received_by, received_at TIMESTAMPTZ, nullable delivery_reference VARCHAR(100), nullable notes TEXT, order_status_after VARCHAR(24), idempotency_key VARCHAR(128) COLLATE "C", request_fingerprint BYTEA, fingerprint_version SMALLINT DEFAULT 1 |
+| inventory_batches | organization_id, store_id, store_product_id, purchase_order_id, purchase_order_item_id, receipt_id, batch_number VARCHAR(100), initial_quantity and current_quantity NUMERIC(14,3), unit_cost NUMERIC(14,4), nullable manufactured_date and expiry_date DATE, received_at TIMESTAMPTZ, status VARCHAR(24) DEFAULT 'available', updated_at TIMESTAMPTZ DEFAULT now() |
+| inventory_movements | organization_id, store_id, batch_id, movement_type VARCHAR(24), quantity_delta NUMERIC(14,3), performed_by, nullable notes TEXT, occurred_at TIMESTAMPTZ |
+
+All relationship constraints use ON DELETE RESTRICT and ON UPDATE RESTRICT.
+
+| Name | Child columns | Parent key |
+| --- | --- | --- |
+| fk_inventory_receipts_order | inventory_receipts (organization_id, store_id, supplier_id, purchase_order_id) | purchase_orders (organization_id, store_id, supplier_id, id) |
+| fk_inventory_receipts_actor | inventory_receipts (received_by) | users (id) |
+| fk_inventory_batches_receipt | inventory_batches (organization_id, store_id, purchase_order_id, receipt_id) | inventory_receipts (organization_id, store_id, purchase_order_id, id) |
+| fk_inventory_batches_order_item | inventory_batches (organization_id, store_id, purchase_order_id, store_product_id, purchase_order_item_id) | purchase_order_items (organization_id, store_id, purchase_order_id, store_product_id, id) |
+| fk_inventory_movements_batch | inventory_movements (organization_id, store_id, batch_id) | inventory_batches (organization_id, store_id, id) |
+| fk_inventory_movements_actor | inventory_movements (performed_by) | users (id) |
+
+| Unique key or index | Columns or predicate |
+| --- | --- |
+| uq_inventory_receipts_scope | inventory_receipts (organization_id, store_id, purchase_order_id, id) |
+| uq_inventory_receipts_idempotency | inventory_receipts (organization_id, store_id, received_by, idempotency_key) |
+| uq_inventory_batches_scope | inventory_batches (organization_id, store_id, id) |
+| uq_inventory_movements_receive_batch | inventory_movements (batch_id) WHERE movement_type = 'RECEIVE' |
+| uq_purchase_order_items_receiving_scope | purchase_order_items (organization_id, store_id, purchase_order_id, store_product_id, id), added in 0004 |
+
+Check names follow `ck_<table>_<suffix>`.
+
+| Table | Check suffixes and rules |
+| --- | --- |
+| inventory_receipts | received_at requires a finite timestamp. order_status_after accepts partially_received or received. idempotency_key requires 1–128 allowed ASCII characters. fingerprint requires 32 bytes and a positive version. reference and notes allow null or trimmed, nonblank text and bound notes to 2,000 characters. |
+| inventory_batches | number requires a trimmed, nonblank lot. initial_qty, current_qty and cost require finite positive initial quantity, finite nonnegative physical balance and finite nonnegative unit cost. dates allows null or finite dates and requires expiry on or after manufacture when both exist. received_at requires a finite timestamp. status permits available, quarantined or closed. closed_empty requires zero stock for closed batches. |
+| inventory_movements | type accepts RECEIVE, delta requires a finite positive quantity, occurred_at requires a finite timestamp, and notes allows null or trimmed text of 1–2,000 characters. |
+
+| Non-unique index | Columns |
+| --- | --- |
+| ix_inventory_receipts_scope_received | organization_id, store_id, received_at, id |
+| ix_inventory_receipts_scope_order | organization_id, store_id, purchase_order_id, received_at, id |
+| ix_inventory_receipts_actor | received_by |
+| ix_inventory_batches_scope_received | organization_id, store_id, received_at, id |
+| ix_inventory_batches_scope_receipt | organization_id, store_id, receipt_id, received_at, id |
+| ix_inventory_batches_scope_order_item | organization_id, store_id, purchase_order_id, purchase_order_item_id, store_product_id |
+| ix_inventory_batches_scope_expiry | organization_id, store_id, expiry_date, id |
+| ix_inventory_batches_positive_stock | organization_id, store_id, store_product_id WHERE current_quantity > 0 |
+| ix_inventory_movements_scope_batch | organization_id, store_id, batch_id, occurred_at, id |
+| ix_inventory_movements_scope_time | organization_id, store_id, occurred_at, id |
+| ix_inventory_movements_actor | performed_by |
+
+The service enforces exactly one opening movement per batch, equality of initial
+quantity and opening delta, an append-only ledger, the cached-balance invariant,
+and atomic order progress derived from original batch quantities. Current
+quantity has no upper bound tied to initial quantity. Receiving applies
+perishable expiry and store-local calendar checks transactionally. Opening stock
+requires a separate source design and may require a future schema migration.
+[Inventory API](inventory-api.md) · [Receiving ADR](../decisions/020-inventory-receiving.md)

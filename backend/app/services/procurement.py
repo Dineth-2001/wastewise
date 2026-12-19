@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.security import AuthSettings
 from app.models import Product, PurchaseOrder, PurchaseOrderItem, Store, Supplier, SupplierProduct
 from app.repositories import catalogue, organizations
+from app.repositories import inventory as inventory_repo
 from app.repositories import procurement as repo
 from app.schemas.catalogue import Page, PageQuery
 from app.schemas.procurement import (
@@ -25,6 +26,7 @@ from app.schemas.procurement import (
     OrderCreate,
     OrderDetail,
     OrderDetailQuery,
+    OrderItemProgress,
     OrderPatch,
     OrderResponse,
     OrdersQuery,
@@ -353,10 +355,16 @@ def get_order(
     rows = repo.order_detail(db, org_id, store_id, order_id, query, visible, terminal_only)
     if not rows:
         raise ScopeHidden
-    header, n, amount, _, _ = rows[0]
+    header, n, amount, _, _, _ = rows[0]
     items = [
-        response(ItemResponse, row, supplier_product_id=term_id)
-        for _, _, _, row, term_id in rows
+        response(
+            OrderItemProgress,
+            row,
+            supplier_product_id=term_id,
+            received_quantity=received,
+            outstanding_quantity=row.ordered_quantity - received,
+        )
+        for _, _, _, row, term_id, received in rows
         if row is not None
     ]
     return response(OrderDetail, header, item_count=n, total=amount, items=page(items, n, query))
@@ -598,13 +606,14 @@ def cancel_order(
     db: Session, cfg: AuthSettings, token: str, org_id: UUID, store_id: UUID, order_id: UUID
 ) -> OrderResponse:
     with order_mutation(db, cfg, token, org_id, store_id, order_id) as (order, _, _):
+        if inventory_repo.order_has_receipts(db, org_id, store_id, order.id):
+            raise Conflict("order_has_receipts", "An order with a receipt cannot be cancelled")
         if order.status == "cancelled":
             return summarize(db, order)
         if order.status not in {"draft", "ordered"}:
             raise Conflict(
                 "order_cannot_be_cancelled", "Order cannot be cancelled in its current state"
             )
-        # Receiving must check actual receipt records under this same order lock.
         order.cancelled_at = repo.clock(db)
         order.status = "cancelled"
         return summarize(db, order)

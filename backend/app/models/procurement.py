@@ -173,6 +173,14 @@ class PurchaseOrderItem(ProcurementRecord, Base):
     __tablename__ = "purchase_order_items"
     __table_args__ = (
         UniqueConstraint("purchase_order_id", "product_id", name="uq_purchase_order_items_product"),
+        UniqueConstraint(
+            "organization_id",
+            "store_id",
+            "purchase_order_id",
+            "store_product_id",
+            "id",
+            name="uq_purchase_order_items_receiving_scope",
+        ),
         ForeignKeyConstraint(
             ["organization_id", "store_id", "supplier_id", "purchase_order_id"],
             [

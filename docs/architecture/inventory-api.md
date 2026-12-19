@@ -1,0 +1,54 @@
+# Inventory receiving and history API
+
+Milestone 5.1 records purchase-order deliveries and exposes batch stock and movement history. All operations use the existing bearer authorization and versioned store scope. S below means /api/v1/organizations/{org_id}/stores/{store_id}. [Permission matrix](authentication.md#exact-permission-grants)
+
+| Endpoint | Permission | Success |
+| --- | --- | --- |
+| POST S/purchase-orders/{order_id}/receive | store.inventory.receive | 201 for a new receipt, 200 for an identical replay. Both return the receipt and its Location. |
+| GET S/inventory/receipts | store.inventory.read | 200 with receipt headers, currency and complete batch counts |
+| GET S/inventory/receipts/{receipt_id} | store.inventory.read | 200 with a receipt header, complete batch count and paged batches from one statement |
+| GET S/inventory/batches | store.inventory.read | 200 with batch records |
+| GET S/inventory/batches/{batch_id} | store.inventory.read | 200 with one batch record |
+| GET S/inventory/movements | store.inventory.read | 200 with ledger entries |
+
+Inventory staff can receive under their existing grant. Receiving checks the active organization and store and resolves order items, catalogue products, categories and listings within that scope. Inventory reception neither reprices items nor consults current supplier terms. Submitted lines can be received after the supplier-product relationship is retired.
+
+Inventory reads in active stores retain historical rows even when zero-stock listings, products or categories have been retired. On a retired store, include_inactive_store=true is an inventory-history opt-in and requires org.manage as well as store.inventory.read. That read permission provides no authorization for receiving, replay, or other inactive-store descendants.
+
+## Receive request and result
+
+Send one Idempotency-Key header and a JSON object. Optional delivery_reference is limited to 100 characters and optional notes to 2,000. Text is trimmed and must be nonblank when provided. The body can include up to 50 distinct order item groups in items. Each group has purchase_order_item_id and 1–20 batches. Each batch has a required batch_number of at most 100 characters, a required decimal-string quantity, and optional manufactured_date and expiry_date. A receipt can contain at most 100 batches in total. A receive-only body reader returns 413 for more than 256 KiB, including streamed requests. Extra fields and repeated order item IDs return 422.
+
+The result includes receipt ID, tenant and store IDs, order and supplier IDs, actor, received_at, delivery reference, notes, currency, historical order_status_after, batch count, and all accepted batches. Each accepted batch includes its own UUID, scope and source IDs, original quantity, unit cost, lot number, and dates. Repeated lot numbers produce separate rows, including identical batch entries in one request. The POST result excludes the mutable balance, current expiry and current order status so a replay preserves the original result after subsequent deliveries.
+
+A receipt can add stock to an ordered or partially received order. Across all receipts, the immutable initial quantities determine received and outstanding quantities per purchase order item. Individual receipt quantities can be smaller than supplier minimums or increments. Receipt quantities cannot exceed what remains on any line. When every order item is complete the order becomes received. Other successful deliveries leave it partially received. Cancellation checks actual scoped receipts under the order lock and fails if any exist.
+
+Quantities use decimal strings and serialize to three fractional digits. Each, pack and box quantities must be whole per batch. Weight and volume allow fractional units within scale. Unit cost comes from the submitted item's frozen cost and serializes to four places. The order's currency snapshot applies to the whole receipt. Processing is internal to WasteWise.
+
+## Idempotency
+
+The key must be a single case-sensitive value with 1–128 ASCII characters from letters, digits, period, underscore, tilde and hyphen. The receipt stores it within the organization, store, receiving user and receiving operation. A new session for that user can replay the key after passing current authorization. Two different employees can independently record the same physical delivery. Delivery references remain descriptive.
+
+Fingerprint version 1 hashes an unambiguous JSON array containing the receiving operation, order UUID, optional receipt fields, sorted item UUID groups and sorted batch records. The fields use normalized decimal strings, ISO dates and trimmed text. Omitted and explicit null optional fields are equivalent. Repeated batch entries remain present in the canonical representation. The persisted version selects the canonicalization algorithm for existing receipts. An unknown version fails safely.
+
+After authorization and the scoped order lock, look up the key before applying new-receipt state and date rules. An identical key and fingerprint return the original receipt and batch identities, dates and result with 200, even after order completion. A different request under that key returns 409. Receipt, key, batches, movements and status changes commit together. A failed transaction leaves no completed key. Key and fingerprint stay with the receipt and are excluded from responses.
+
+## Inventory reads and expiry
+
+Lists return items, total, limit and offset. The default limit is 20 and the maximum is 100. Sorts have an ascending UUID tie-breaker. The same authorized filter relation supplies page rows and totals, even when the offset is beyond the result set. q is literal, case-insensitive and limited to 200 characters. Repeated scalar parameters return 422.
+
+| Collection | Filters and search | Sorts |
+| --- | --- | --- |
+| Receipts | purchase_order_id, received_from, received_to, q on reference or order number | received_at descending by default |
+| Batches | product_id, store_product_id, receipt_id, purchase_order_id, status, received_from, received_to, expiry_from, expiry_to, q on lot number | received_at descending by default, expiry_date, batch_number |
+| Movements | batch_id, product_id, receipt_id, purchase_order_id, movement_type, occurred_from, occurred_to, q on lot number | occurred_at descending by default |
+
+Timestamp bounds require an explicit offset and use inclusive from and exclusive to. Expiry bounds are inclusive dates. Receipt detail accepts limit and offset for its batch page. Batches expose stored status, current_quantity, updated_at and derived is_expired. Movements expose batch ID, type, quantity delta, actor, notes and event timestamps.
+
+Dates use strict YYYY-MM-DD. Perishables require an actual expiry date. Manufacture cannot follow the store-local receipt date. Expiry cannot precede manufacture or the store-local receipt date. The expiry date itself is valid through the end of that local calendar day. Each read response uses one reference instant for expiry classification. Expiry does not change physical stock, batch status or ledger rows. This date-only business policy is not a food-safety guarantee.
+
+## Boundaries and errors
+
+Positive physical stock blocks retiring a store, listing, product or category even when expired or quarantined. Milestone 5.1 has no stock deduction workflow. Later inventory, sales and waste operations must use the ledger and cached balance together. Opening stock needs a separate source design and may require a migration for explicit receipt-source semantics. Partial-order closure, returns and receipt reversals are deferred.
+
+The sanitized error envelope exposes a code and message. Over-receiving, invalid order state and idempotency conflicts use 409; invalid values use 422. Missing and invisible scopes have the same 404. Recognized transient database errors return 503; unexpected failures return a generic 500. [Database constraints](database-schema.md#inventory-tables) · [Receiving transaction decision](../decisions/020-inventory-receiving.md)

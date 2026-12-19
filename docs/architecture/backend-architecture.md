@@ -1,16 +1,16 @@
 # Backend architecture
 
-The backend is a layered modular monolith. Health, authentication, catalogue and
-procurement routes share the request session dependency. Fourteen SQLAlchemy models establish
+The backend is a layered modular monolith. Health, authentication, catalogue,
+procurement and inventory routes share the request session dependency. Seventeen SQLAlchemy models establish
 persistence. [Schema reference](database-schema.md)
 
 | Layer | Implemented today | Convention for business modules |
 | --- | --- | --- |
-| `api/` | Health routes, session dependency, and v1 authentication, catalogue and procurement routers. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
-| `schemas/` | Health, authentication, catalogue and procurement contracts, including paged responses. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
-| `services/` | Readiness, authentication, current scope checks, catalogue management and procurement transactions. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
-| `repositories/` | Readiness check, authentication lookups and locks, scoped catalogue and procurement lookups and page queries. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
-| `models/` | Fourteen typed SQLAlchemy mappings registered with shared metadata. | Represent persistent entities and database constraints. |
+| `api/` | Health routes, session dependency, and v1 authentication, catalogue, procurement and inventory routers. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
+| `schemas/` | Health, authentication, catalogue, procurement and inventory contracts, including paged responses. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
+| `services/` | Readiness, authentication, current scope checks, catalogue management, procurement and receiving transactions. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
+| `repositories/` | Readiness check, authentication lookups and locks, scoped catalogue, procurement and inventory queries. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
+| `models/` | Seventeen typed SQLAlchemy mappings registered with shared metadata. | Represent persistent entities and database constraints. |
 | `db/` | Declarative base, engine, session factory and test database guards. | Supply persistence infrastructure to the application and tooling. |
 | `core/` | Separate database and signing settings, password hashing and JWT validation. | Maintain shared configuration and infrastructure policy. |
 
@@ -35,7 +35,7 @@ readiness repository uses its injected session directly. Domain queries may use
 models, and services may use model or application types as needed. Lower layers
 should remain independent of HTTP routes, request objects and response mapping.
 Business endpoints call services for transactions. Authentication, catalogue and
-procurement services own their writes. Repository functions issue queries and locks.
+procurement and inventory services own their writes. Repository functions issue queries and locks.
 Request session closure rolls back outstanding work after a failure.
 
 ## Request lifecycle and transaction ownership
@@ -116,3 +116,8 @@ Procurement uses a shared organization lock and narrower supplier, order, and
 line locks. Catalogue retirement uses its exclusive organization lock when
 checking outstanding orders. Order detail retrieves its header, complete-order
 total, and item page in one statement. [Procurement API](procurement-api.md) · [Procurement locking](../decisions/019-procurement-locking.md)
+
+Receiving locks the purchase order before reading cumulative receipts, writing
+batches and opening movements, and advancing the order. The receipt itself is
+the durable idempotency result. The shared organization lock coordinates with
+catalogue retirement. [Inventory API](inventory-api.md) · [Receiving ADR](../decisions/020-inventory-receiving.md)
