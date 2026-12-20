@@ -51,3 +51,5 @@ before making schema changes. Compatible inventory history can round-trip.
 Receipt and adjustment semantics, lifecycle replay, and physical-stock
 retirement guards retain their existing behavior. Live recording deducts
 stock. Future historical demand imports require separate semantics.
+
+Waste recording now participates in the listing-before-batch protocol. Committed waste changes the available balance in a later sale's candidate set. [Waste recording](023-waste-recording.md)

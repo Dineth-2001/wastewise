@@ -42,10 +42,10 @@ NOTES_CHECK = "notes IS NULL OR (notes = btrim(notes) AND length(notes) BETWEEN 
 MOVEMENT_DELTA = (
     "quantity_delta > '-Infinity'::numeric AND quantity_delta < 'Infinity'::numeric "
     "AND ((movement_type IN ('RECEIVE', 'ADJUSTMENT_IN') AND quantity_delta > 0) "
-    "OR (movement_type IN ('ADJUSTMENT_OUT', 'SALE') AND quantity_delta < 0))"
+    "OR (movement_type IN ('ADJUSTMENT_OUT', 'SALE', 'WASTE') AND quantity_delta < 0))"
 )
 ADJUSTMENT_FIELDS = (
-    "(movement_type IN ('RECEIVE', 'SALE') AND reason IS NULL AND quantity_before IS NULL "
+    "(movement_type IN ('RECEIVE', 'SALE', 'WASTE') AND reason IS NULL AND quantity_before IS NULL "
     "AND quantity_after IS NULL AND status_after IS NULL AND idempotency_key IS NULL "
     "AND request_fingerprint IS NULL AND fingerprint_version IS NULL) OR "
     "(movement_type IN ('ADJUSTMENT_IN', 'ADJUSTMENT_OUT') AND reason IS NOT NULL "
@@ -369,6 +369,44 @@ class InventoryMovement(InventoryRecord, Base):
             unique=True,
             postgresql_where=text("sale_allocation_id IS NOT NULL"),
         ),
+        ForeignKeyConstraint(
+            [
+                "organization_id",
+                "store_id",
+                "batch_id",
+                "waste_record_id",
+                "quantity_delta",
+                "performed_by",
+                "occurred_at",
+            ],
+            [
+                "waste_records.organization_id",
+                "waste_records.store_id",
+                "waste_records.batch_id",
+                "waste_records.id",
+                "waste_records.ledger_delta",
+                "waste_records.recorded_by",
+                "waste_records.wasted_at",
+            ],
+            name="fk_inventory_movements_waste_record",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
+        ),
+        CheckConstraint(
+            "(movement_type = 'WASTE' AND waste_record_id IS NOT NULL "
+            "AND organization_id IS NOT NULL AND store_id IS NOT NULL AND batch_id IS NOT NULL "
+            "AND quantity_delta IS NOT NULL AND performed_by IS NOT NULL "
+            "AND occurred_at IS NOT NULL "
+            "AND sale_allocation_id IS NULL AND notes IS NULL) OR "
+            "(movement_type <> 'WASTE' AND waste_record_id IS NULL)",
+            name="waste_record",
+        ),
+        Index(
+            "uq_inventory_movements_waste_record",
+            "waste_record_id",
+            unique=True,
+            postgresql_where=text("waste_record_id IS NOT NULL"),
+        ),
         CheckConstraint(MOVEMENT_DELTA, name="delta"),
         CheckConstraint(ADJUSTMENT_FIELDS, name="adjustment_fields"),
         Index(
@@ -409,6 +447,7 @@ class InventoryMovement(InventoryRecord, Base):
     batch_id: Mapped[UUID]
     movement_type: Mapped[str] = mapped_column(String(24))
     sale_allocation_id: Mapped[UUID | None]
+    waste_record_id: Mapped[UUID | None]
     quantity_delta: Mapped[Decimal] = mapped_column(Numeric(14, 3))
     performed_by: Mapped[UUID] = mapped_column(
         ForeignKey(

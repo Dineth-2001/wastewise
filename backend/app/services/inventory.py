@@ -38,7 +38,7 @@ from app.schemas.inventory import (
     InventoryReport,
     LifecycleOperation,
     LifecycleResponse,
-    MovementResponse,
+    MovementHistoryResponse,
     MovementsQuery,
     OpeningStockAccepted,
     OpeningStockCreate,
@@ -374,10 +374,10 @@ def list_movements(
     org_id: UUID,
     store_id: UUID,
     query: MovementsQuery,
-) -> Page[MovementResponse]:
+) -> Page[MovementHistoryResponse]:
     _, visible = read_scope(db, user_id, org_id, store_id, query.include_inactive_store)
     rows, total = repo.movement_page(db, org_id, store_id, query, visible)
-    return page([MovementResponse.model_validate(row) for row in rows], total, query)
+    return page([MovementHistoryResponse.model_validate(row) for row in rows], total, query)
 
 
 MAX_BALANCE = Decimal("99999999999.999")

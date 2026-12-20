@@ -117,3 +117,5 @@ Remove-Item Env:PGHOSTADDR
 The application has no hardcoded address override. Use the configured
 endpoint for remote databases and continue to use the existing guarded test
 database, role, privilege and isolation checks.
+
+During Milestone 6.2 Phase A the local port was unavailable. During implementation Docker Desktop reported the existing PostgreSQL container healthy, while the Ubuntu distribution did not expose the Docker CLI. The process-local IPv4 override reached both databases. Before migration, both reported revision 0006 and the guarded identity, ownership, privilege and development CONNECT checks passed. No container or network configuration was changed.

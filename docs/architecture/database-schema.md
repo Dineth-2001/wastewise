@@ -5,7 +5,7 @@ Revision `0002` adds two authentication tables. Revision `0003` adds four
 procurement tables and a supporting store-product key. Revision `0004` adds
 receipts, inventory batches, movements and the supporting order-item key.
 Revision 0005 extends the inventory tables and adds status-event and lifecycle-request
-tables, bringing the total to 19 application tables. Revision 0006 adds sales tables and SALE ledger links for 22 application tables. Waste and analytics remain planned.
+tables, bringing the total to 19 application tables. Revision 0006 adds sales tables and SALE ledger links for 22 application tables. Revision 0007 adds waste_records and WASTE ledger links for 23 application tables. Analytics remains planned.
 [Planned database work](WasteWise_AI_Project_Plan_Updated.md#7-database-design)
 
 All columns are required unless marked nullable. All IDs and foreign-key
@@ -357,3 +357,39 @@ actor FK index, and scoped listing-to-sale and batch-to-allocation indexes.
 
 Downgrade locks inventory and sales tables and rejects any sales history
 before schema changes. See [ADR-022](../decisions/022-sales-fefo.md).
+
+## Waste recording in revision 0007
+
+waste_records has a generated UUID id, UUID organization_id, store_id,
+store_product_id, batch_id and recorded_by, NUMERIC quantity and
+unit_acquisition_cost, VARCHAR(24) reason and acquisition_cost_origin,
+nullable TEXT notes, CHAR(3) acquisition_currency_code, TIMESTAMPTZ
+wasted_at and created_at, case-sensitive VARCHAR(128) idempotency_key,
+BYTEA request_fingerprint, SMALLINT fingerprint_version and stored generated
+NUMERIC(14,3) ledger_delta = -quantity. All fields other than notes are
+required. The scoped batch FK reuses uq_inventory_batches_sale_scope.
+The restrictive actor FK preserves the actor independently of memberships.
+
+Named checks cover positive quantity (up to 99999999999.999 with at most
+three decimal places), nonnegative cost (up to 9999999999.9999 with at
+most four places), finite timestamps, currency code, provenance, reason,
+notes, key format and fingerprint. The new amount checks reject excess
+scale at input. An out-of-range generated delta can fail its numeric type before the
+range check runs. Valid quantities fit the movement type exactly. Notes for quality_issue and other
+must be present and all supplied notes must be trimmed, nonblank and at
+most 2,000 characters. Scope, actor and key are unique for waste idempotency.
+
+inventory_movements.waste_record_id is present exactly for WASTE. WASTE
+has a finite negative delta, no sale allocation reference, and null
+adjustment metadata and notes. A restrictive composite FK matches the
+organization, store, batch, waste id, quantity_delta, performed_by and
+occurred_at to the corresponding waste key, including ledger_delta,
+recorded_by and wasted_at. All seven components are required for WASTE.
+A partial unique index limits the waste link to one movement. The service
+ensures the movement exists and commits it with the balance and closure.
+History uses scoped time, batch/time and listing/time indexes plus an
+actor FK index. Waste cost is derived from immutable snapshots.
+
+Downgrade rejects any waste history after taking exclusive locks on the
+waste and movement tables and restores the 0006 movement checks only
+for compatible data. [ADR-023](../decisions/023-waste-recording.md)

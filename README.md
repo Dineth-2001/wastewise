@@ -7,8 +7,8 @@ inventory, demand forecasting and inventory optimization.
 
 The inventory backend supports purchase-order receiving, opening stock, batch adjustments,
 quarantine and release, operational reports and an append-only ledger. Sales record
-transactional FEFO allocations and historical financial snapshots. Revision `0006`
-defines twenty-two application tables.
+transactional FEFO allocations and historical financial snapshots. Waste recording deducts observed disposal from exact batches.
+Revision `0007` defines twenty-three application tables.
 [Current project status](docs/PROJECT_STATUS.md)
 
 ## Documentation
@@ -25,6 +25,7 @@ defines twenty-two application tables.
 | [Procurement API](docs/architecture/procurement-api.md) | Supplier, purchasing term, and store purchase-order contracts |
 | [Inventory API](docs/architecture/inventory-api.md) | Receiving, idempotency, batch and movement history |
 | [Sales API](docs/architecture/sales-api.md) | Transactional sales, FEFO and historical financials |
+| [Waste API](docs/architecture/waste-api.md) | Observed disposal, WASTE ledger links and historical acquisition cost |
 | [Development environment](docs/architecture/development-environment.md) | Host/container boundaries and database safeguards |
 | [ADR index](docs/decisions/README.md) | Accepted architectural decisions and reserved IDs |
 
@@ -53,7 +54,7 @@ backend/
     services/              # Use cases and transaction ownership
     repositories/          # Queries; no independent commits
     models/                # Application table mappings
-  migrations/              # Alembic environment and revisions 0001 through 0006
+  migrations/              # Alembic environment and revisions 0001 through 0007
   scripts/                 # Test database provisioning and administrator bootstrap
   tests/unit/              # No real database required
   tests/integration/       # Restricted PostgreSQL test database required
@@ -226,6 +227,8 @@ uv run --locked uvicorn app.main:create_app --factory --reload
 - Store-scoped sales record live FEFO deductions and historical financials. Recording
   requires an Idempotency-Key and the quoted listing price for each item.
   [Sales API](docs/architecture/sales-api.md)
+- Store-scoped waste records deduct confirmed disposal from an exact batch.
+  Recording requires an Idempotency-Key. [Waste API](docs/architecture/waste-api.md)
 - `GET /health/live`: `200 {"status":"alive"}`; no database query.
 - `GET /health/ready`: `200 {"status":"ready"}` after `SELECT 1`, or
   `503 {"detail":"Database unavailable"}`. This checks connectivity only.
@@ -259,8 +262,9 @@ Revision `0001` creates eight foundation tables. Revision `0002` adds two authen
 Revision `0003` adds four procurement tables and the supporting store-listing key.
 Revision `0004` adds three inventory tables and the supporting order-item key. Revision 0005 adds
 receipt sources, adjustment metadata, status events and lifecycle requests. Revision 0006 adds
-sales, sale items and allocations, with allocation-linked SALE movements. After upgrading,
-`current` should report `0006 (head)`. Add future model imports in `app/models/__init__.py`; generate changes
+sales, sale items and allocations, with allocation-linked SALE movements. Revision 0007
+adds transactional waste records and WASTE movements. After upgrading,
+`current` should report `0007 (head)`. Add future model imports in `app/models/__init__.py`; generate changes
 using `alembic revision --autogenerate -m "description"` and review the result.
 Never use `create_all()` or edit applied revisions.
 

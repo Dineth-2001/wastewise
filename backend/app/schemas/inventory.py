@@ -35,7 +35,7 @@ Notes = Annotated[str, AfterValidator(receipt_text), Field(min_length=1, max_len
 BatchStatus = Literal["available", "quarantined", "closed"]
 ReceiptSource = Literal["purchase_order", "opening_stock"]
 CostOrigin = Literal["purchase_order", "documented", "estimated"]
-MovementType = Literal["RECEIVE", "ADJUSTMENT_IN", "ADJUSTMENT_OUT", "SALE"]
+MovementType = Literal["RECEIVE", "ADJUSTMENT_IN", "ADJUSTMENT_OUT", "SALE", "WASTE"]
 AdjustmentReason = Literal[
     "stock_count_correction", "data_entry_error", "unexplained_discrepancy", "other"
 ]
@@ -293,6 +293,10 @@ class AdjustmentCreate(RequestModel):
     expected_current_quantity: Quantity
     reason: AdjustmentReason
     notes: Notes
+
+
+class MovementHistoryResponse(MovementResponse):
+    waste_record_id: UUID | None
 
 
 class AdjustmentAccepted(MovementResponse):

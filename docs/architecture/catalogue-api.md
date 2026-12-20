@@ -85,7 +85,7 @@ requires an active store, with explicit administrative history access after reti
 [Inventory operations](inventory-api.md)
 
 Sales use the same organization lock and participate in the listing-before-batch
-protocol. A sale to zero can remove the physical-stock retirement blocker. Historical
+protocol. A sale or confirmed waste deduction to zero can remove the physical-stock retirement blocker. Outstanding procurement remains an independent guard. Historical
 sale detail retains its price and cost snapshots when the listing retires.
 [Sales and FEFO](../decisions/022-sales-fefo.md)
 

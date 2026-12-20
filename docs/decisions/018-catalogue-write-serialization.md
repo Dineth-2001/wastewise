@@ -41,3 +41,5 @@ inventory writes. Closing a batch can remove a physical-stock blocker while
 procurement guards remain independent. [Inventory operations](021-inventory-operations.md)
 
 Sales share the organization and take listing locks. Catalogue retirement retains its exclusive organization lock and observes inventory after earlier sales commit. See [ADR-022](022-sales-fefo.md).
+
+Waste holds the shared organization lock and the scoped listing and batch locks. A confirmed disposal to zero can remove the physical-stock retirement blocker. [Waste recording](023-waste-recording.md)

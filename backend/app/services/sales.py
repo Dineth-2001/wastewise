@@ -247,7 +247,7 @@ def record(
                 access.require_store("store.catalog.write")
 
         sold_at, plan, batches = plan_and_lock(db, cfg, token, org_id, store, items)
-        currencies = repo.acquisition_currencies(db, org_id, store_id, set(batches))
+        currencies = inventory_repo.acquisition_currencies(db, org_id, store_id, set(batches))
         if currencies.keys() != batches.keys():
             raise Conflict("invalid_inventory_state", "A selected batch has no historical receipt")
 

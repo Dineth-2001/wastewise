@@ -1,16 +1,16 @@
 # Backend architecture
 
 The backend is a layered modular monolith. Health, authentication, catalogue,
-procurement, inventory and sales routes share the request session dependency. Twenty-two SQLAlchemy models establish
+procurement, inventory, sales and waste routes share the request session dependency. Twenty-three SQLAlchemy models establish
 persistence. [Schema reference](database-schema.md)
 
 | Layer | Implemented today | Convention for business modules |
 | --- | --- | --- |
-| `api/` | Health routes, session dependency, and v1 authentication, catalogue, procurement, inventory and sales routers. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
-| `schemas/` | Health, authentication, catalogue, procurement, inventory and sales contracts, including paged responses. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
-| `services/` | Readiness, authentication, current scope checks, catalogue management, procurement, inventory operations and transactional sales. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
-| `repositories/` | Readiness check, authentication lookups and locks, scoped catalogue, procurement, inventory and sales queries. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
-| `models/` | Twenty-two typed SQLAlchemy mappings registered with shared metadata. | Represent persistent entities and database constraints. |
+| `api/` | Health routes, session dependency, and v1 authentication, catalogue, procurement, inventory, sales and waste routers. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
+| `schemas/` | Health, authentication, catalogue, procurement, inventory, sales and waste contracts, including paged responses. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
+| `services/` | Readiness, authentication, current scope checks, catalogue management, procurement, inventory operations, transactional sales and confirmed waste. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
+| `repositories/` | Readiness check, authentication lookups and locks, scoped catalogue, procurement, inventory, sales and waste queries. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
+| `models/` | Twenty-three typed SQLAlchemy mappings registered with shared metadata. | Represent persistent entities and database constraints. |
 | `db/` | Declarative base, engine, session factory and test database guards. | Supply persistence infrastructure to the application and tooling. |
 | `core/` | Separate database and signing settings, password hashing and JWT validation. | Maintain shared configuration and infrastructure policy. |
 
@@ -127,3 +127,5 @@ applicable. Sales and all stock or sellability changes also take scoped listing 
 before batch locks. Sales uses the FEFO candidate query after this coordination point,
 locks the selected batches and records the resulting allocations and ledger movements.
 [Sales and FEFO](../decisions/022-sales-fefo.md) · [Inventory operations](../decisions/021-inventory-operations.md) [Inventory API](inventory-api.md) · [Receiving ADR](../decisions/020-inventory-receiving.md)
+
+Confirmed waste uses the shared inventory coordination helper, locks its exact batch and writes the waste record, movement, cached balance and any closure event in one service transaction. [Waste recording](../decisions/023-waste-recording.md)

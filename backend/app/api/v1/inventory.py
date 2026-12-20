@@ -23,7 +23,7 @@ from app.schemas.inventory import (
     InventoryReceiptResponse,
     InventoryReport,
     LifecycleResponse,
-    MovementResponse,
+    MovementHistoryResponse,
     MovementsQuery,
     OpeningStockAccepted,
     OpeningStockCreate,
@@ -193,7 +193,7 @@ def list_inventory_movements(
     db: DB,
     user: Current,
     query: Annotated[MovementsQuery, Query()],
-) -> Page[MovementResponse]:
+) -> Page[MovementHistoryResponse]:
     return inventory.list_movements(db, user.id, org_id, store_id, query)
 
 

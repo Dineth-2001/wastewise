@@ -13,6 +13,7 @@ from app.models.procurement import PurchaseOrder, PurchaseOrderItem, Supplier, S
 from app.models.product import Category, Product, StoreProduct
 from app.models.sales import Sale, SaleAllocation, SaleItem
 from app.models.user import OrganizationMembership, StoreMembership, User
+from app.models.waste import WasteRecord
 
 __all__ = [
     "AuthSession",
@@ -37,4 +38,5 @@ __all__ = [
     "Supplier",
     "SupplierProduct",
     "User",
+    "WasteRecord",
 ]

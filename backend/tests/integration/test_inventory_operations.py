@@ -542,7 +542,7 @@ def test_0005_legacy_receipt_round_trip(
             )
             == 2
         )
-        command.upgrade(config, "0006")
+        command.upgrade(config, "0007")
         command.check(config)
     for order, key, payload, expected in receipts:
         replay = stock.receive(order, key, payload)
@@ -595,7 +595,7 @@ def test_0005_downgrade_rejects_incompatible_data(
             command.downgrade(config, "0004")
         assert MigrationContext.configure(connection).get_current_revision() == "0005"
         assert [connection.scalar(statement) for statement in statements] == before
-        command.upgrade(config, "0006")
+        command.upgrade(config, "0007")
         command.check(config)
         connection.rollback()
 

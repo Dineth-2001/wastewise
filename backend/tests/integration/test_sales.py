@@ -852,6 +852,7 @@ def test_0006_compatible_sentinels_and_fail_closed_downgrade(
             ).all()
             for name in sentinel_names
         }
+        command.upgrade(config, "0007")
         command.check(config)
     assert stock.receive(order, "legacy", receipt_body).json() == receipt.json()
     assert (
@@ -864,6 +865,7 @@ def test_0006_compatible_sentinels_and_fail_closed_downgrade(
     assert post(stock, f"{path}/release", "legacy", RELEASE).json() == released.json()
     with tenant.engine.connect() as conn:
         config = migration_config(conn, database_configuration)
+        command.downgrade(config, "0006")
         tables = (
             "sales",
             "sale_items",
@@ -880,6 +882,7 @@ def test_0006_compatible_sentinels_and_fail_closed_downgrade(
             command.downgrade(config, "0005")
         assert MigrationContext.configure(conn).get_current_revision() == "0006"
         assert [conn.scalar(text(f"SELECT count(*) FROM {name}")) for name in tables] == counts
+        command.upgrade(config, "0007")
         command.check(config)
 
 

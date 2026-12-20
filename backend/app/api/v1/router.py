@@ -11,6 +11,8 @@ from app.api.v1.organizations import router as organizations_router
 from app.api.v1.procurement import router as procurement_router
 from app.api.v1.sales import router as sales_router
 from app.api.v1.sales import writes as sales_writes
+from app.api.v1.waste import router as waste_router
+from app.api.v1.waste import writes as waste_writes
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(auth_router)
@@ -22,3 +24,5 @@ router.include_router(receiving_router)
 router.include_router(inventory_mutations)
 router.include_router(sales_router)
 router.include_router(sales_writes)
+router.include_router(waste_router)
+router.include_router(waste_writes)

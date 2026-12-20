@@ -535,3 +535,18 @@ def status_events(
         .order_by(page.c.sequence.desc())
     ).all()
     return [row for row, _ in rows if row is not None], cast(int, rows[0][1])
+
+
+def acquisition_currencies(
+    db: Session, org_id: UUID, store_id: UUID, batch_ids: set[UUID]
+) -> dict[UUID, str]:
+    query = (
+        select(InventoryBatch.id, InventoryReceipt.currency_code)
+        .join(InventoryReceipt, RECEIPT_BATCH)
+        .where(
+            InventoryBatch.organization_id == org_id,
+            InventoryBatch.store_id == store_id,
+            InventoryBatch.id.in_(batch_ids),
+        )
+    )
+    return dict(db.execute(query).tuples().all())

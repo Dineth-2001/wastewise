@@ -108,3 +108,5 @@ margin, rounded once at the final boundary, half up. Estimated acquisition
 costs can produce estimated profitability. Gross profit excludes taxes,
 payment fees, operating expenses and other unmodelled costs. Currency
 conversion is outside this workflow.
+
+Waste deductions take the same listing lock before locking a batch. A sale sees waste committed before it obtains that listing lock and recomputes eligibility from the resulting balance. [Waste API](waste-api.md)

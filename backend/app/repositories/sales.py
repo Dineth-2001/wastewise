@@ -9,13 +9,11 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     InventoryBatch,
-    InventoryReceipt,
     Sale,
     SaleAllocation,
     SaleItem,
     StoreProduct,
 )
-from app.repositories.inventory import RECEIPT_BATCH
 from app.repositories.inventory_reports import fefo
 from app.repositories.pages import page_relation, page_sort, search
 from app.schemas.sales import SaleQuery
@@ -53,21 +51,6 @@ def sellable_quantity(
         .with_only_columns(func.coalesce(func.sum(InventoryBatch.current_quantity), 0))
     )
     return cast(Decimal, db.scalar(query))
-
-
-def acquisition_currencies(
-    db: Session, org_id: UUID, store_id: UUID, batch_ids: set[UUID]
-) -> dict[UUID, str]:
-    query = (
-        select(InventoryBatch.id, InventoryReceipt.currency_code)
-        .join(InventoryReceipt, RECEIPT_BATCH)
-        .where(
-            InventoryBatch.organization_id == org_id,
-            InventoryBatch.store_id == store_id,
-            InventoryBatch.id.in_(batch_ids),
-        )
-    )
-    return dict(db.execute(query).tuples().all())
 
 
 def replay_id(db: Session, org_id: UUID, store_id: UUID, actor: UUID, key: str) -> Sale | None:

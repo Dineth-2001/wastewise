@@ -153,6 +153,8 @@ selection for future work.
 
 ## Boundaries and errors
 
-Positive physical stock blocks retiring a store, listing, product or category even when expired or quarantined. Waste recording, partial-order closure, returns and receipt reversals are deferred.
+Positive physical stock blocks retiring a store, listing, product or category even when expired or quarantined. Confirmed disposal uses the waste-recording API and writes linked WASTE movements. Expiry remains a derived condition. Partial-order closure, returns and receipt reversals are deferred. [Waste API](waste-api.md)
 
 The sanitized error envelope exposes a code and message. Over-receiving, invalid order state and idempotency conflicts use 409; invalid values use 422. Missing and invisible scopes have the same 404. Recognized transient database errors return 503; unexpected failures return a generic 500. [Database constraints](database-schema.md#inventory-tables) · [Receiving transaction decision](../decisions/020-inventory-receiving.md)
+
+Waste movement history supports movement_type=WASTE and returns waste_record_id. The linked movement participates in ledger reconciliation. [Waste API](waste-api.md)
