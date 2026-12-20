@@ -158,3 +158,5 @@ Positive physical stock blocks retiring a store, listing, product or category ev
 The sanitized error envelope exposes a code and message. Over-receiving, invalid order state and idempotency conflicts use 409; invalid values use 422. Missing and invisible scopes have the same 404. Recognized transient database errors return 503; unexpected failures return a generic 500. [Database constraints](database-schema.md#inventory-tables) · [Receiving transaction decision](../decisions/020-inventory-receiving.md)
 
 Waste movement history supports movement_type=WASTE and returns waste_record_id. The linked movement participates in ledger reconciliation. [Waste API](waste-api.md)
+
+Store-wide current inventory valuation and stock indicators are available in the [analytics overview](analytics-api.md#inventory-and-consistency). The listing, expiry and reconciliation contracts above remain available.

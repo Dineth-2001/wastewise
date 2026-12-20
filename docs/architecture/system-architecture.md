@@ -1,14 +1,13 @@
 # System architecture
 
 WasteWise AI is a modular monolith for supermarket inventory and food waste reduction.
-The current backend establishes the organization, store, membership and catalog data
-model. The roadmap adds batch operations, forecasting and decision support in stages.
+The backend records batch inventory, sales and confirmed waste and exposes operational reports. The roadmap adds data preparation, forecasting and decision support in stages.
 [Updated project plan](WasteWise_AI_Project_Plan_Updated.md)
 
 ## Implemented system
 
 FastAPI exposes unversioned liveness and database readiness endpoints, five authentication routes,
-and organization, catalogue, procurement, inventory, sales and waste routes. PostgreSQL holds twenty-three
+and organization, catalogue, procurement, inventory, sales, waste and analytics routes. PostgreSQL holds twenty-three
 application tables at revision `0007`. Requests and business modules share one backend process boundary, and
 SQLAlchemy uses synchronous Psycopg connections. Alembic applies schema changes as
 a separate command. [Backend architecture](backend-architecture.md) ·
@@ -16,7 +15,7 @@ a separate command. [Backend architecture](backend-architecture.md) ·
 
 ```mermaid
 flowchart LR
-    Client["HTTP caller"] -->|"Health, auth, catalogue, procurement, inventory, sales and waste"| API["FastAPI application"]
+    Client["HTTP caller"] -->|"Health, auth, catalogue, procurement, inventory, sales, waste and analytics"| API["FastAPI application"]
     API -->|"Readiness, session and scoped business transactions"| DB[("PostgreSQL 17")]
     Migration["Alembic command"] -->|"Versioned schema changes"| DB
 ```
@@ -24,6 +23,8 @@ flowchart LR
 The application owns the HTTP boundary. PostgreSQL enforces relational constraints,
 including consistency within an organization. Those constraints do not authorize a
 caller. The application checks session state and scoped grants on protected routes. The [authentication architecture](authentication.md) defines these checks. Inventory receiving links submitted order lines to physical batches and their opening ledger movements. Inventory operations support opening stock, stock adjustments, quarantine, release, and operational reports. Sales record transactional FEFO deductions with historical financial snapshots. Waste recording deducts operator-reported disposal and preserves its historical acquisition cost. [Catalogue API](catalogue-api.md) · [Procurement API](procurement-api.md) · [Inventory API](inventory-api.md) · [Sales API](sales-api.md) and [Waste API](waste-api.md)
+
+Operational analytics aggregates committed sales and waste and reports current inventory value through scoped PostgreSQL queries. [Analytics API](analytics-api.md)
 
 ## Local development
 
@@ -52,8 +53,8 @@ flowchart LR
 
 | Status | Components |
 | --- | --- |
-| Implemented foundation | Health, authentication, catalogue management, procurement, inventory operations and sales APIs with database-backed sessions and scoped role checks |
-| Planned application capabilities | Analytics and a React dashboard |
+| Implemented foundation | Health, authentication, catalogue management, procurement, inventory operations, sales, waste and operational analytics APIs with database-backed sessions and scoped role checks |
+| Planned application capabilities | ML data preparation, source-labelled historical sales ingestion and a React dashboard |
 | Planned analytical work | Retail demand forecasting, inventory simulation, waste prediction, optimization and evaluation against baselines |
 | Conditional proposals | Redis and Celery for scheduling when required, MLflow and artifact storage for model lifecycle, and AWS hosting. The roadmap mentions EC2/S3 as candidates and RDS as optional. |
 

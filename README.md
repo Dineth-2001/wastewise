@@ -1,4 +1,4 @@
-﻿# WasteWise AI
+# WasteWise AI
 
 WasteWise AI is a supermarket food waste reduction platform planned around batch
 inventory, demand forecasting and inventory optimization.
@@ -8,7 +8,7 @@ inventory, demand forecasting and inventory optimization.
 The inventory backend supports purchase-order receiving, opening stock, batch adjustments,
 quarantine and release, operational reports and an append-only ledger. Sales record
 transactional FEFO allocations and historical financial snapshots. Waste recording deducts observed disposal from exact batches.
-Revision `0007` defines twenty-three application tables.
+Store and organization analytics report recorded sales and waste with a separate current store inventory snapshot. Revision `0007` defines twenty-three application tables.
 [Current project status](docs/PROJECT_STATUS.md)
 
 ## Documentation
@@ -26,6 +26,7 @@ Revision `0007` defines twenty-three application tables.
 | [Inventory API](docs/architecture/inventory-api.md) | Receiving, idempotency, batch and movement history |
 | [Sales API](docs/architecture/sales-api.md) | Transactional sales, FEFO and historical financials |
 | [Waste API](docs/architecture/waste-api.md) | Observed disposal, WASTE ledger links and historical acquisition cost |
+| [Operational analytics](docs/architecture/analytics-api.md) | Read-only reports, permissions, date ranges, and [metric definitions](docs/architecture/analytics-metrics.md) |
 | [Development environment](docs/architecture/development-environment.md) | Host/container boundaries and database safeguards |
 | [ADR index](docs/decisions/README.md) | Accepted architectural decisions and reserved IDs |
 

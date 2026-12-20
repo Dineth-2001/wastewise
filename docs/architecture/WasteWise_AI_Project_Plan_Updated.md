@@ -319,7 +319,7 @@ The diagram is conceptual; actor foreign keys and tenant consistency keys are om
 | Table | Important fields / purpose |
 |---|---|
 | Authentication sessions (implemented) | Revision `0002` adds auth_sessions and refresh_tokens. See the [schema](database-schema.md#authentication-tables). |
-| Future mutation idempotency | Sales and waste need operation-specific or shared storage based on their contracts. Receiving persists its key and fingerprint on the receipt. |
+| Durable mutation idempotency (implemented) | Receiving, sales and waste persist scoped keys, versioned fingerprints and replay results on their respective records. |
 | data_sources | id, name, source_type, version; distinguish real, public and synthetic observations |
 | daily_sales_history | store_product_id, date, quantity_sold, price (optional), promotion (optional), data_source_id; unique source/product/date grain |
 | daily_inventory_snapshots | store_product_id, date, opening_stock, closing_stock, stockout_duration (optional), data_source_id |
@@ -333,7 +333,7 @@ The diagram is conceptual; actor foreign keys and tenant consistency keys are om
 | recommendation_outcomes | recommendation_id, observed_waste, observed_revenue, evaluation_window, evaluated_at |
 | alerts | store_id, batch_id (optional), severity, message, status, created_at |
 
-The other supporting tables remain logical designs. Add idempotency tables when implementing the corresponding operations. Finalize ML schemas after dataset exploration. Keep simulation runs isolated from operational stock, with run identifiers, policy, seed and provenance. Do not invent transaction-level records when importing M5 daily sales. Missing stockout or promotion information must remain unknown rather than being treated as zero or false.
+The other supporting tables remain logical designs. Finalize ML schemas after dataset exploration. Keep simulation runs isolated from operational stock, with run identifiers, policy, seed and provenance. Do not invent transaction-level records when importing M5 daily sales. Missing stockout or promotion information must remain unknown rather than being treated as zero or false.
 
 ### 7.5 Constraints and indexes
 
@@ -350,7 +350,7 @@ WHERE current_quantity > 0 AND status = 'available';
 ### 7.6 Inventory business rules
 
 - Receive stock by creating receipt-linked batches and a positive RECEIVE movement per batch atomically. Derive purchase-order progress from original batch quantities and reject over-receiving.
-- Every stock change creates an immutable movement: RECEIVE, SALE, WASTE, RETURN, ADJUSTMENT_IN or ADJUSTMENT_OUT. Corrections use compensating movements rather than rewriting history. Full returns workflows can be deferred.
+- The implemented movement types are RECEIVE, ADJUSTMENT_IN, ADJUSTMENT_OUT, SALE and WASTE. The application preserves movement history. RETURN and the associated workflow are deferred.
 - Maintain current_quantity as a transactional cached balance. Reconcile it against SUM(quantity_delta).
 - FEFO: allocate earliest-expiring eligible batches first, then received_at and id; non-expiring batches last. Exclude expired, quarantined and depleted batches. Define sale cutoff semantics explicitly before implementation.
 - For a sale of 50 units, if the earliest batch has 40 and the next has 60, allocate 40 and 10 respectively. Create sale, items, allocations, movements and balance updates in one transaction.
@@ -372,7 +372,7 @@ Unversioned health and versioned authentication, catalogue, procurement, invento
 | Inventory | POST /organizations/{org_id}/stores/{store_id}/purchase-orders/{order_id}/receive. Store-scoped receipt, batch and movement reads. Adjustments, quarantine and release, expiry, summary and reconciliation are implemented. [Inventory API](inventory-api.md) |
 | Sales | Store-scoped GET/POST /sales and GET /sales/{id}. [Sales API](sales-api.md) |
 | Waste | Store-scoped GET/POST /waste-records and GET /waste-records/{id}. [Waste API](waste-api.md) |
-| Analytics | GET /analytics/overview, /daily-sales, /waste-trends, /waste-by-product, /expiry-summary, /inventory-value |
+| Analytics | Store GET /analytics/overview, /daily-sales, /waste-trends, /waste-by-product and /waste-by-reason. Organization GET /analytics/overview. Existing inventory APIs provide expiry and listing valuation detail. [Analytics API](analytics-api.md) |
 | Health (unversioned) | GET /health/live; GET /health/ready (checks database connectivity only) |
 
 Milestone 4.1 defers public organization creation, public registration and
@@ -385,7 +385,7 @@ No generic stock quantity update endpoint. Use 409 for stock conflicts, 422 for 
 
 ### 7.8 Operational analytics
 
-Inventory value = remaining quantity × batch unit cost; waste cost = wasted quantity × batch unit cost; revenue = sold quantity × actual price; COGS = allocated quantity × batch cost; gross profit = revenue − COGS. Report waste separately and define the waste-rate denominator and reporting period, including opening stock, receipts and adjustments. Do not aggregate incompatible quantity units without conversion.
+Store and organization reports use event-period sales and confirmed waste. The store overview has a separate current inventory snapshot. Inventory value uses remaining quantity × historical batch unit cost. Waste cost uses recorded waste quantity × historical acquisition cost. Revenue uses actual item prices, and COGS uses allocated batch costs. Gross profit requires complete compatible acquisition costs. The per-product waste outflow share uses recorded sales and waste quantities. Receipt-cohort rates remain deferred. Reports retain canonical units and separate currency groups. [Metric definitions](analytics-metrics.md)
 
 ## 8. Application pages
 
@@ -519,7 +519,8 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 | 5.2. Inventory operations | Implemented in code and revision 0005. Opening stock, adjustments, quarantine and release, history, expiry, summary and valuation, reconciliation and reusable FEFO selection. |
 | 6.1. Sales and transactional FEFO | Atomic multi-item sales, currency-aware financial snapshots, history and listing-level concurrency guarantees in revision 0006. |
 | 6.2. Waste recording | Confirmed disposal, exact batch deductions, historical cost and scoped history in revision 0007. |
-| 7. Analytics and data preparation | Operational metrics, source-labelled historical sales ingestion and demo data |
+| 7.1. Operational Analytics | Store and organization reports over live sales, waste and current inventory. [Metric definitions](analytics-metrics.md) |
+| 7.2. ML Data Preparation and Source-Labelled Historical Data Ingestion | Future separate ingestion and data preparation with explicit provenance. |
 | 8. Quality and documentation | CI, full integration suite, migration checks, ADRs, API and setup documentation |
 
 ### MVP checklist
@@ -627,7 +628,7 @@ and Docker-based local development.
 ### Open
 
 - Confirm production hosting, database runtime privileges and operational requirements before deployment.
-- The operational schema through revision 0007 includes twenty-three application tables. Analytical tables still need migration design and validation.
+- The operational schema through revision 0007 includes twenty-three application tables. Operational analytics reads these tables. Future ML data preparation schemas need separate design and validation.
 - Define expiry-label semantics, local sale cutoff, storage-capacity units, product unit conversion and stock adjustment policies before optimization or live use.
 - Review browser cookie transport, CSRF, account recovery, onboarding and deployment safeguards before exposing authentication publicly.
 - FEFO is an allocation policy; actual batch-level sales may require explicit scanned batch identifiers in a real pilot.

@@ -1,13 +1,13 @@
 # Backend architecture
 
 The backend is a layered modular monolith. Health, authentication, catalogue,
-procurement, inventory, sales and waste routes share the request session dependency. Twenty-three SQLAlchemy models establish
+procurement, inventory, sales, waste and analytics routes share the request session dependency. Twenty-three SQLAlchemy models establish
 persistence. [Schema reference](database-schema.md)
 
 | Layer | Implemented today | Convention for business modules |
 | --- | --- | --- |
-| `api/` | Health routes, session dependency, and v1 authentication, catalogue, procurement, inventory, sales and waste routers. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
-| `schemas/` | Health, authentication, catalogue, procurement, inventory, sales and waste contracts, including paged responses. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
+| `api/` | Health routes, session dependency, and v1 authentication, catalogue, procurement, inventory, sales, waste and analytics routers. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
+| `schemas/` | Health, authentication, catalogue, procurement, inventory, sales, waste and analytics contracts, including paged responses. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
 | `services/` | Readiness, authentication, current scope checks, catalogue management, procurement, inventory operations, transactional sales and confirmed waste. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
 | `repositories/` | Readiness check, authentication lookups and locks, scoped catalogue, procurement, inventory, sales and waste queries. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
 | `models/` | Twenty-three typed SQLAlchemy mappings registered with shared metadata. | Represent persistent entities and database constraints. |
@@ -93,6 +93,21 @@ sequenceDiagram
     Service-->>Route: Safe response DTO
     Route-->>Client: Token pair, profile or generic error
 ```
+
+## Analytics transaction lifecycle
+
+Analytics uses an analytics-only PostgreSQL REPEATABLE READ, READ ONLY
+transaction. The first session execution autobegins and issues SET TRANSACTION
+before fetching the reference instant and before authentication. The service
+checks session and bearer expiry at that instant, then resolves scope and reads
+aggregates in the same snapshot. Authentication and scope reads take no row
+locks. Successful and failed requests close the session and roll back, returning
+the connection with its ordinary READ COMMITTED settings. A later request
+establishes a fresh snapshot and can observe new commits and revocations.
+
+The analytics repository groups sale headers, items and allocations independently,
+then combines bounded aggregates, and reuses inventory eligibility and receipt-cost
+joins. [Analytics API](analytics-api.md) ? [ADR-024](../decisions/024-operational-analytics.md)
 
 ## Errors, testing and authorization
 
