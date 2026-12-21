@@ -1,0 +1,63 @@
+{
+  "created_at": "2026-01-01T00:00:00Z",
+  "data_schema": "daily_sales",
+  "data_schema_version": 1,
+  "date_max": "2024-01-04",
+  "date_min": "2024-01-01",
+  "fingerprint": "3ffa7ae15fed99d35875f560087205cf3dc979ce844bad168bdff70fe3d115d4",
+  "git_commit": null,
+  "git_dirty": null,
+  "limitations": [
+    "Fixture only"
+  ],
+  "logical_sha256": "7ac29570c07503c57ceb2b05f1d9f5eb79eda98be24cd6405198d89ab527c570",
+  "manifest_version": 1,
+  "parts": [
+    {
+      "file": {
+        "path": "part-00000.parquet",
+        "sha256": "9814ab1fad7902e4fcb41af254f69da5ea84d4cdb7abc28bae704bb5fd5adfbc",
+        "size": 1978
+      },
+      "row_count": 4
+    }
+  ],
+  "quality": {
+    "path": "quality.json",
+    "sha256": "b992e22487a3219f0912e962d25d40e1df33c80fe4223699c2a7b6d1ab8a9217",
+    "size": 264
+  },
+  "recipe": {
+    "dataset": {
+      "dataset_id": "daily-sales-example",
+      "source_id": "wastewise-fixture",
+      "stage": "interim",
+      "version": "v1"
+    },
+    "raw_files": [],
+    "source": {
+      "date_policy": "Fixture calendar dates",
+      "description": "Original controlled test fixture",
+      "location": null,
+      "observation_type": "simulated_daily_sales",
+      "release_id": "fixture-v1",
+      "source_type": "synthetic"
+    },
+    "transformation": {
+      "configuration": {},
+      "implementation_sha256": "6332b9830bd5000e386b1e880335673b7b3eb3acf9e2cad03c6ec9b9fb0a5a2b",
+      "lock_sha256": "4dcbd0a6ecab461a9b5e8998633ddaea5d9c49b2c8053efb98ed74da0b11632b",
+      "version": "fixture-v1"
+    },
+    "upstream": [],
+    "usage": {
+      "notes": "Original fixture checked into the project",
+      "redistribution": "undetermined",
+      "terms_revision": null,
+      "terms_url": null
+    }
+  },
+  "recipe_sha256": "247c445f4dff2ef2120392db867fb9e16dd76696ddc318ac062e7372736b1fdd",
+  "row_count": 4,
+  "run_id": "12345678-0000-4000-8000-000000000000"
+}

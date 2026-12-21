@@ -102,6 +102,15 @@ Keep modules cohesive. Avoid unnecessary abstractions and premature microservice
 - Document non-obvious architectural decisions.
 - Avoid unnecessary dependencies.
 
+## ML dataset work
+
+Use the independent uv project under ml/ with a platform-specific virtual
+environment. Run local contract tests with small original fixtures and keep
+generated artifacts and source credentials outside Git. Preserve origin and
+upstream lineage. Keep external and synthetic datasets outside operational
+tables and preserve tenant isolation for any future approved export. See the
+[dataset foundation](docs/architecture/dataset-foundation.md).
+
 ## Agent workflow
 
 Before implementing a task:

@@ -25,6 +25,7 @@ contemporaneous decision record.
 | [ADR-022](022-sales-fefo.md) | Record sales and coordinate transactional FEFO through listing locks | Accepted |
 | [ADR-023](023-waste-recording.md) | Record observed waste against an exact batch and ledger movement | Accepted |
 | [ADR-024](024-operational-analytics.md) | Aggregate operational analytics in PostgreSQL with read-only snapshots | Accepted |
+| [ADR-025](025-dataset-foundation.md) | Publish source-labelled analytical datasets as versioned local Parquet | Accepted |
 
 Rationale in the ADRs is reconstructed from the project plan and implementation
 where earlier records did not capture the discussion. Reserved identifiers remain

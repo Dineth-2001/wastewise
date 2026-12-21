@@ -26,6 +26,12 @@ caller. The application checks session state and scoped grants on protected rout
 
 Operational analytics aggregates committed sales and waste and reports current inventory value through scoped PostgreSQL queries. [Analytics API](analytics-api.md)
 
+The standalone ML project publishes validated, source-labelled daily sales
+datasets to local Parquet and JSON manifests. Its file store and dependency
+lock are separate from the backend. No operational extraction or benchmark
+ingestion is required for the local fixture workflow.
+[Dataset foundation](dataset-foundation.md)
+
 ## Local development
 
 The primary workflow runs Python on Windows and Docker Compose in Ubuntu WSL.
@@ -54,7 +60,8 @@ flowchart LR
 | Status | Components |
 | --- | --- |
 | Implemented foundation | Health, authentication, catalogue management, procurement, inventory operations, sales, waste and operational analytics APIs with database-backed sessions and scoped role checks |
-| Planned application capabilities | ML data preparation, source-labelled historical sales ingestion and a React dashboard |
+| Implemented dataset foundation | Independent ML environment, local Parquet, source lineage, manifest validation and safe publication for canonical daily sales |
+| Planned application capabilities | Authorized M5 ingestion and EDA, forecasting dataset preparation, and a React dashboard |
 | Planned analytical work | Retail demand forecasting, inventory simulation, waste prediction, optimization and evaluation against baselines |
 | Conditional proposals | Redis and Celery for scheduling when required, MLflow and artifact storage for model lifecycle, and AWS hosting. The roadmap mentions EC2/S3 as candidates and RDS as optional. |
 

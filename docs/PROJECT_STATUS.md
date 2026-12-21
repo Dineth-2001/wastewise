@@ -22,8 +22,9 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 | 6.1 — Sales Recording and Transactional FEFO | Live multi-item sales, allocation-linked SALE movements, historical financials and scoped sales reads in revision 0006 |
 | 6.2 — Waste Recording and Transactional Inventory Deduction | Confirmed disposal, exact batch deductions, historical acquisition cost and scoped waste history in revision 0007 |
 | 7.1 — Operational Analytics | Six scoped read-only reports over live sales, recorded waste and the current store inventory snapshot. Revision 0007 is unchanged. |
+| 7.2.1 — Dataset Foundation and Source Provenance | Separate ML environment, canonical daily sales Parquet, versioned provenance manifests, streaming quality checks and immutable local publication. |
 
-**Next milestone** — 7.2, ML Data Preparation and Source-Labelled Historical Data Ingestion, subject to design review.
+**Next milestone** — 7.2.2, M5 Ingestion and Exploratory Data Analysis, subject to design review and authorized acquisition.
 
 ## 3. Current technology stack
 
@@ -42,6 +43,7 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 - **Sales** — Operational recording uses atomically allocated FEFO batches, historical prices and costs, currency-separated financial amounts, stable replay, and scoped history. Participating writers lock listings before batches. [Sales API](architecture/sales-api.md)
 - **Waste** — Live operator-reported disposal deducts an exact batch with an atomically linked WASTE movement, historical cost, idempotent replay and optional terminal closure. [Waste API](architecture/waste-api.md)
 - **Operational analytics** — Store-local sales and waste, reason and product breakdowns, a current inventory overview, and a UTC organization overview. Reports reuse existing role grants, financial snapshots and inventory eligibility in a PostgreSQL read-only, repeatable-read transaction. [Analytics API](architecture/analytics-api.md) · [Metric definitions](architecture/analytics-metrics.md)
+- **Dataset foundation** — The independent ML project stores canonical daily sales as local Parquet with source lineage, strict manifests and quality reports. Validated dataset versions are published under a per-version claim. An original local fixture exercises publication, reuse and reading. [Dataset foundation](architecture/dataset-foundation.md)
 - **Test isolation and diagnostics** — PostgreSQL integration and migration tests require the explicit `wastewise_test` database and restricted role, verified before use. Database and signing settings are separate. Application and CLI boundaries sanitize database errors, and database parameter hiding and log controls limit credential exposure.
 
 ## 5. Current verification baseline
@@ -146,6 +148,29 @@ reported plans had no temporary block I/O. These are local warm-fixture
 measurements. [Analytics API](architecture/analytics-api.md) ·
 [ADR-024](decisions/024-operational-analytics.md)
 
+**Executed for Milestone 7.2.1 from `980e37d`.** Windows Python 3.12.12
+installed and imported the independent ML package with PyArrow 26.0.1 using
+uv 0.10.2. The locked ML sync and lock check passed. **86 ML tests** passed,
+including ordered multi-part validation, logical hash comparisons, recovery,
+and concurrent processes exercising the same version claim. Ruff lint and
+formatting and strict mypy across **13 ML Python files** passed. The example
+published and then reused a verified four-row dataset in a local root. The
+lock contains a Linux CPython 3.12 x86-64 wheel. Linux execution was unverified
+because WSL access was denied in the execution environment.
+
+All **363 backend tests** passed with the existing Starlette/httpx
+deprecation warning. Ruff lint and formatting, strict mypy across **108**
+backend Python files and the backend uv lock check passed. OpenAPI still
+reports **79 operations across 61 paths**. Development and guarded test
+PostgreSQL 17.12 had **Alembic 0007**, **23 application tables** and **204
+matching named constraints**, with no metadata differences. The checks used
+the documented Windows/WSL IPv4 loopback override. No backend code, lock,
+migration or permission changes were needed. Checks also passed for 263
+internal documentation links and anchors, Git whitespace, credential
+patterns, generated artifact ignores, and tracked artifact sizes.
+[Dataset foundation](architecture/dataset-foundation.md) ·
+[ADR-025](decisions/025-dataset-foundation.md)
+
 ## 6. Important architectural constraints
 
 - Services own business transaction boundaries. Repositories issue queries and locks without committing. Keep HTTP concerns in routes and validation in schemas. [Backend architecture](architecture/backend-architecture.md)
@@ -168,13 +193,11 @@ measurements. [Analytics API](architecture/analytics-api.md) ·
 
 ## 8. Next milestone
 
-Milestone 7.2 covers ML data preparation and source-labelled historical
-data ingestion. Its design needs to preserve the difference between expiry
-and observed disposal, account for incomplete batch outcomes, and keep
-historical imports separate from live deductions. The 7.1 operational reports
-provide aggregates from live data. Historical and synthetic source data need
-their own provenance and point-in-time contracts.
-[Waste data interpretation](architecture/waste-api.md#future-analytics-interpretation)
+Milestone 7.2.2 covers authorized M5 acquisition, source-specific ingestion,
+scale measurements and exploratory analysis. Confirm competition terms,
+release identity and historical cutoff before acquiring data. Milestone
+7.2.3 will define point-in-time features, targets and temporal validation
+using the source-labelled observation contracts. [Dataset foundation](architecture/dataset-foundation.md)
 
 ## 9. Documentation map
 
@@ -191,6 +214,7 @@ their own provenance and point-in-time contracts.
 | [Sales API](architecture/sales-api.md) | Live sale contract, historical financial totals and visibility |
 | [Waste API](architecture/waste-api.md) | Observed disposal, WASTE movements, acquisition cost and visibility |
 | [Analytics API](architecture/analytics-api.md) and [metric definitions](architecture/analytics-metrics.md) | Store and organization reports, periods, snapshot guarantees and metric interpretation |
+| [Dataset foundation](architecture/dataset-foundation.md) and [ML setup](../ml/README.md) | Dataset contracts, provenance, local publication, reproducible fixture and integration boundaries |
 | [Development environment](architecture/development-environment.md) and [README](../README.md) | Database safety, local setup and verification commands |
 | [ADR index](decisions/README.md) | Accepted decisions and reserved identifiers |
 

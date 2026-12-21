@@ -320,8 +320,7 @@ The diagram is conceptual; actor foreign keys and tenant consistency keys are om
 |---|---|
 | Authentication sessions (implemented) | Revision `0002` adds auth_sessions and refresh_tokens. See the [schema](database-schema.md#authentication-tables). |
 | Durable mutation idempotency (implemented) | Receiving, sales and waste persist scoped keys, versioned fingerprints and replay results on their respective records. |
-| data_sources | id, name, source_type, version; distinguish real, public and synthetic observations |
-| daily_sales_history | store_product_id, date, quantity_sold, price (optional), promotion (optional), data_source_id; unique source/product/date grain |
+| Dataset sources and daily sales observations (implemented locally) | Versioned manifests identify origin, lineage and artifacts. Canonical Parquet rows use source-scoped store and product identifiers. No operational dataset registry. [Dataset foundation](dataset-foundation.md) |
 | daily_inventory_snapshots | store_product_id, date, opening_stock, closing_stock, stockout_duration (optional), data_source_id |
 | price_history | store_product_id, price, effective_from, effective_to |
 | promotions | store_product_id, discount, start_at, end_at |
@@ -520,7 +519,9 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 | 6.1. Sales and transactional FEFO | Atomic multi-item sales, currency-aware financial snapshots, history and listing-level concurrency guarantees in revision 0006. |
 | 6.2. Waste recording | Confirmed disposal, exact batch deductions, historical cost and scoped history in revision 0007. |
 | 7.1. Operational Analytics | Store and organization reports over live sales, waste and current inventory. [Metric definitions](analytics-metrics.md) |
-| 7.2. ML Data Preparation and Source-Labelled Historical Data Ingestion | Future separate ingestion and data preparation with explicit provenance. |
+| 7.2.1. Dataset Foundation and Source Provenance | Independent environment and validated, versioned local publication for canonical daily sales. [Dataset foundation](dataset-foundation.md) |
+| 7.2.2. M5 Ingestion and Exploratory Data Analysis | Authorized local ingestion, source-specific validation, scale measurements and EDA. |
+| 7.2.3. Forecasting Dataset Preparation | Point-in-time feature and target contracts, reproducible derived datasets and temporal splits. |
 | 8. Quality and documentation | CI, full integration suite, migration checks, ADRs, API and setup documentation |
 
 ### MVP checklist

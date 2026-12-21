@@ -27,8 +27,16 @@ Store and organization analytics report recorded sales and waste with a separate
 | [Sales API](docs/architecture/sales-api.md) | Transactional sales, FEFO and historical financials |
 | [Waste API](docs/architecture/waste-api.md) | Observed disposal, WASTE ledger links and historical acquisition cost |
 | [Operational analytics](docs/architecture/analytics-api.md) | Read-only reports, permissions, date ranges, and [metric definitions](docs/architecture/analytics-metrics.md) |
+| [Dataset foundation](docs/architecture/dataset-foundation.md) | Local Parquet contracts, provenance, validation and publication |
 | [Development environment](docs/architecture/development-environment.md) | Host/container boundaries and database safeguards |
 | [ADR index](docs/decisions/README.md) | Accepted architectural decisions and reserved IDs |
+
+## Dataset foundation
+
+The independent [ML project](ml/README.md) validates and publishes local
+daily sales observations with source-labelled manifests. The reproducible
+fixture workflow uses original data and a separate uv lock and environment.
+[Local data layout](data/README.md)
 
 ## Stack and structure
 

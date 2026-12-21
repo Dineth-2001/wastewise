@@ -1,0 +1,6 @@
+[
+  {"source_store_id":"001","source_product_id":"Å-01","observation_date":"2024-01-01","sales_quantity":"0","quantity_unit":"each","observation_status":"recorded"},
+  {"source_store_id":"001","source_product_id":"Å-01","observation_date":"2024-01-03","sales_quantity":null,"quantity_unit":"each","observation_status":"unavailable"},
+  {"source_store_id":"001","source_product_id":"Å-01","observation_date":"2024-01-04","sales_quantity":"2","quantity_unit":"each","observation_status":"recorded"},
+  {"source_store_id":"aB-02","source_product_id":"000Z","observation_date":"2024-01-02","sales_quantity":"0.125","quantity_unit":"kg","observation_status":"recorded"}
+]
