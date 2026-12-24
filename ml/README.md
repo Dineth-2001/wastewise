@@ -42,6 +42,13 @@ uv run --locked ruff format --check .
 uv run --locked mypy
 ```
 
+For the baseline forecasting exploration, select the Python kernel from the
+ML virtual environment and run the cells in
+[`03_baseline_forecasting.py`](exploration/03_baseline_forecasting.py). The
+kernel imports the installed `wastewise_ml.forecasting` package. Set
+`PROJECT_ROOT` in the exploration to your checkout if it differs from the
+default, and publish the synthetic dataset before running the dataset cell.
+
 PyArrow is the sole direct runtime dependency. uv_build installs the
 src package. Pytest, Ruff and mypy are development tools. The package has
 no database client. M5 ingestion and EDA belong to 7.2.2. Forecasting dataset
