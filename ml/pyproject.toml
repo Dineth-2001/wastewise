@@ -3,14 +3,26 @@ name = "wastewise-ml"
 version = "0.1.0"
 description = "WasteWise dataset contracts and local publication"
 requires-python = ">=3.12,<3.13"
-dependencies = ["pyarrow>=26,<27"]
+dependencies = [
+    "duckdb>=2.0.1",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "pyarrow>=26,<27",
+]
 
 [build-system]
 requires = ["uv_build>=0.10,<0.11"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["pytest>=8,<10", "ruff>=0.9,<1", "mypy>=1.14,<2"]
+dev = [
+    "pytest>=8,<10",
+    "ruff>=0.9,<1",
+    "mypy>=1.14,<2",
+    "matplotlib>=3.11.2",
+    "seaborn>=0.13.2",
+    "ipykernel>=7.4.0",
+]
 
 [tool.ruff]
 target-version = "py312"
@@ -22,7 +34,7 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.mypy]
 strict = true
 python_version = "3.12"
-files = ["src", "tests", "example.py"]
+files = ["src", "scripts", "tests", "example.py"]
 
 [[tool.mypy.overrides]]
 module = ["pyarrow", "pyarrow.*"]
