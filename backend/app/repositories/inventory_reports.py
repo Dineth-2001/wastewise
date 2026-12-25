@@ -1,8 +1,10 @@
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, and_, func, join, or_, select, true
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -69,6 +71,16 @@ def sellable(today: date) -> ColumnElement[bool]:
     )
 
 
+def near_sellable_expiry(today: date, window_days: int) -> ColumnElement[bool]:
+    return sellable(today) & InventoryBatch.expiry_date.between(
+        today, today + timedelta(days=window_days)
+    )
+
+
+def acquisition_value() -> ColumnElement[Decimal]:
+    return InventoryBatch.current_quantity * InventoryBatch.unit_cost
+
+
 def fefo(
     org_id: UUID, store_id: UUID, listing_id: UUID, today: date
 ) -> Select[tuple[InventoryBatch]]:
@@ -101,9 +113,7 @@ def summary(
     positive = batch.current_quantity > 0
     is_sellable = sellable(today)
     is_expired = batch.expiry_date < today
-    near_expiry = is_sellable & batch.expiry_date.between(
-        today, today + timedelta(days=query.window_days)
-    )
+    near_expiry = near_sellable_expiry(today, query.window_days)
     matches = (
         select(
             StoreProduct.id,
@@ -151,7 +161,7 @@ def summary(
     page, total = page_relation(select(listings, sort.label("sort_key")), query)
 
     # Value only the selected listings. Currency groups and the page share one statement.
-    value = batch.current_quantity * batch.unit_cost
+    value = acquisition_value()
     amount = func.round(func.sum(value), 4)
     values = (
         select(
@@ -231,7 +241,7 @@ def expiring(
             OPERATIONAL.label("operationally_eligible"),
             sellable(today).label("is_sellable"),
             batch.current_quantity.label("physical_quantity"),
-            func.round(batch.current_quantity * batch.unit_cost, 4).label("acquisition_value"),
+            func.round(acquisition_value(), 4).label("acquisition_value"),
             InventoryReceipt.currency_code,
         )
         .select_from(CATALOGUE.join(batch, BATCH_LISTING).join(InventoryReceipt, RECEIPT_BATCH))
@@ -363,3 +373,57 @@ def reconciliation(
         scanned_count=len(rows),
         next_after_batch_id=rows[-1]["batch_id"] if rows and rows[-1]["has_more"] else None,
     )
+
+
+def store_snapshot(
+    db: Session, org_id: UUID, store_id: UUID, today: date, window_days: int
+) -> tuple[list[RowMapping], RowMapping]:
+    batch = InventoryBatch
+    scoped = (StoreProduct.organization_id == org_id, StoreProduct.store_id == store_id)
+    positive = batch.current_quantity > 0
+    can_sell = sellable(today)
+    expired = batch.expiry_date < today
+    quarantined = batch.status == "quarantined"
+    near_expiry = near_sellable_expiry(today, window_days)
+    value = acquisition_value()
+    valuations = (
+        select(
+            InventoryReceipt.currency_code.label("currency"),
+            batch.acquisition_cost_origin.label("origin"),
+            func.count().label("positive_stock_batch_count"),
+            func.count().filter(expired).label("expired_batch_count"),
+            func.count().filter(near_expiry).label("near_expiry_batch_count"),
+            func.sum(value).label("physical_acquisition_value"),
+            func.coalesce(func.sum(value).filter(can_sell), 0).label("sellable_acquisition_value"),
+            func.coalesce(func.sum(value).filter(expired), 0).label("expired_acquisition_value"),
+            func.coalesce(func.sum(value).filter(quarantined), 0).label(
+                "quarantined_acquisition_value"
+            ),
+            func.coalesce(func.sum(value).filter(near_expiry), 0).label(
+                "near_expiry_acquisition_value"
+            ),
+        )
+        .select_from(CATALOGUE.join(batch, BATCH_LISTING).join(InventoryReceipt, RECEIPT_BATCH))
+        .where(*scoped, positive)
+        .group_by(InventoryReceipt.currency_code, batch.acquisition_cost_origin)
+    )
+    listing_stock = (
+        select(
+            StoreProduct.reorder_point,
+            func.coalesce(func.sum(batch.current_quantity).filter(can_sell), 0).label(
+                "sellable_quantity"
+            ),
+        )
+        .select_from(CATALOGUE.outerjoin(batch, BATCH_LISTING & positive))
+        .where(*scoped, OPERATIONAL)
+        .group_by(StoreProduct.id)
+        .subquery()
+    )
+    quantity = listing_stock.c.sellable_quantity
+    listing_counts = select(
+        func.count().filter(quantity == 0).label("out_of_stock_listing_count"),
+        func.count()
+        .filter((quantity > 0) & (quantity <= listing_stock.c.reorder_point))
+        .label("low_stock_listing_count"),
+    ).select_from(listing_stock)
+    return list(db.execute(valuations).mappings()), db.execute(listing_counts).mappings().one()

@@ -737,6 +737,7 @@ dependencies = [
     { name = "pyjwt" },
     { name = "sqlalchemy" },
     { name = "uvicorn", extra = ["standard"] },
+    { name = "wastewise-ml" },
 ]
 
 [package.dev-dependencies]
@@ -758,6 +759,7 @@ requires-dist = [
     { name = "pyjwt", specifier = ">=2.10,<3" },
     { name = "sqlalchemy", specifier = ">=2.0,<2.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34,<1" },
+    { name = "wastewise-ml", directory = "../ml" },
 ]
 
 [package.metadata.requires-dev]
@@ -767,6 +769,30 @@ dev = [
     { name = "pytest", specifier = ">=8,<10" },
     { name = "pytest-cov", specifier = ">=6,<8" },
     { name = "ruff", specifier = ">=0.9,<1" },
+]
+
+[[package]]
+name = "wastewise-ml"
+version = "0.1.0"
+source = { directory = "../ml" }
+
+[package.metadata]
+requires-dist = [{ name = "pyarrow", marker = "extra == 'dataset'", specifier = ">=26,<27" }]
+provides-extras = ["dataset"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "mypy", specifier = ">=1.14,<2" },
+    { name = "pytest", specifier = ">=8,<10" },
+    { name = "ruff", specifier = ">=0.9,<1" },
+]
+exploration = [
+    { name = "duckdb", specifier = ">=2.0.1" },
+    { name = "ipykernel", specifier = ">=7.4.0" },
+    { name = "matplotlib", specifier = ">=3.11.2" },
+    { name = "numpy", specifier = ">=2.5.5" },
+    { name = "pandas", specifier = ">=3.1.2" },
+    { name = "seaborn", specifier = ">=0.13.2" },
 ]
 
 [[package]]

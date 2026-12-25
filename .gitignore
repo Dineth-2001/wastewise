@@ -19,3 +19,13 @@ dist/
 .vscode/
 .DS_Store
 Thumbs.db
+/data/raw/
+/data/interim/
+/data/processed/
+/data/.staging/
+/data/.locks/
+/ml/artifacts/
+/ml/experiments/
+/ml/**/.ipynb_checkpoints/
+/kaggle.json
+/ml/kaggle.json

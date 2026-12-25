@@ -21,8 +21,16 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 | 5.2 — Inventory Operations and Expiry Tracking | Opening stock, adjustments, lifecycle history, stock summaries, expiry views, reconciliation and the FEFO query foundation in revision 0005 |
 | 6.1 — Sales Recording and Transactional FEFO | Live multi-item sales, allocation-linked SALE movements, historical financials and scoped sales reads in revision 0006 |
 | 6.2 — Waste Recording and Transactional Inventory Deduction | Confirmed disposal, exact batch deductions, historical acquisition cost and scoped waste history in revision 0007 |
+| 7.1 — Operational Analytics | Six scoped read-only reports over live sales, recorded waste and the current store inventory snapshot. Revision 0007 is unchanged. |
+| 7.2.1 — Dataset Foundation and Source Provenance | Separate ML environment, canonical daily sales Parquet, versioned provenance manifests, streaming quality checks and immutable local publication. |
+| MVP-ML-01 and MVP-ML-02 — Synthetic sales and publication | Reproducible 3,600-row simulated daily sales dataset with immutable publication and verification. |
+| MVP-ML-03 through MVP-ML-05 — Contracts, baselines and evaluation | Typed forecasting contracts, three baseline models and expanding-window evaluation on simulated sales. |
+| MVP-ML-06 — Inference interface | Public replaceable forecasting service, output validation, dependency-free inference and standalone demonstration. |
+| MVP-BE-01 — Operational forecasting | One scoped on-demand listing forecast backed by recorded sales. [Forecast API](architecture/forecasts-api.md) |
 
-**Next milestone** — 7, Analytics and Data Preparation, subject to design review.
+**Next milestone** — MVP-BE-02, Forecast-based waste projection, after review
+of MVP-BE-01. M5 ingestion and advanced forecasting are deferred until after
+the platform MVP.
 
 ## 3. Current technology stack
 
@@ -40,6 +48,9 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 - **Inventory** — Procurement and opening stock record batch cost, provenance and receipt currency. Adjustments pair signed movements with cached balances. Quarantine, release and terminal closure have status history. Store-scoped reads include summary, expiry and reconciliation, and the repository exposes reusable sellable-stock selection in FEFO order. [Inventory API](architecture/inventory-api.md)
 - **Sales** — Operational recording uses atomically allocated FEFO batches, historical prices and costs, currency-separated financial amounts, stable replay, and scoped history. Participating writers lock listings before batches. [Sales API](architecture/sales-api.md)
 - **Waste** — Live operator-reported disposal deducts an exact batch with an atomically linked WASTE movement, historical cost, idempotent replay and optional terminal closure. [Waste API](architecture/waste-api.md)
+- **Operational analytics** — Store-local sales and waste, reason and product breakdowns, a current inventory overview, and a UTC organization overview. Reports reuse existing role grants, financial snapshots and inventory eligibility in a PostgreSQL read-only, repeatable-read transaction. [Analytics API](architecture/analytics-api.md) · [Metric definitions](architecture/analytics-metrics.md)
+- **Dataset foundation** — The independent ML project stores canonical daily sales as local Parquet with source lineage, strict manifests and quality reports. Validated dataset versions are published under a per-version claim. An original local fixture exercises publication, reuse and reading. [Dataset foundation](architecture/dataset-foundation.md)
+- **Operational forecasting** — Seasonal Naive (7) estimates recorded sales for 1–14 days from the most recent seven completed local dates with eligible recorded observations. The endpoint uses a read-only snapshot and the independent inference package. [Forecasting ADR](decisions/026-operational-forecasting.md)
 - **Test isolation and diagnostics** — PostgreSQL integration and migration tests require the explicit `wastewise_test` database and restricted role, verified before use. Database and signing settings are separate. Application and CLI boundaries sanitize database errors, and database parameter hiding and log controls limit credential exposure.
 
 ## 5. Current verification baseline
@@ -114,6 +125,73 @@ databases are at **0007 (head)** with **23 application tables**, matching named
 checks and foreign keys, and no unexpected Alembic operations.
 [Waste API](architecture/waste-api.md) and [ADR-023](decisions/023-waste-recording.md)
 
+**Executed for Milestone 7.1.** All **363 tests** passed, including 19 new
+analytics test cases, with the existing Starlette/httpx deprecation warning.
+Ruff lint and formatting, strict mypy across **108 Python files**, and the uv
+lock consistency check passed. The app generates **79 OpenAPI operations across
+61 paths**, including six read-only analytics routes. The ORM still has
+**23 application tables**, the checked-in head remains **0007**, and the
+existing migrations, indexes and dependencies are unchanged.
+
+Read-only checks used the documented Windows/WSL IPv4 loopback override.
+Development and the guarded test database both reported PostgreSQL 17.12,
+Alembic **0007**, **23 application tables**, **204 matching named constraints**
+and no Alembic metadata differences. Internal links and anchors, Git diff
+whitespace, and added-line credential checks passed.
+
+Guarded PostgreSQL tests covered cost completeness and provenance, date
+boundaries and DST, historical visibility, tenant permissions, read-only
+enforcement, concurrent snapshot behavior and pooled connection cleanup.
+The representative rolled-back plan fixture had four stores, 80 products,
+320 listings, 1,280 batches, 9,600 sales, 19,200 sale items, 38,400 allocations
+and 12,000 waste records. Total measured statement execution times were about
+1.3 ms for one-day sales, 38 ms for 92-day daily sales, 141 ms for 366-day
+store sales, 111 ms for the 92-day organization sales and waste aggregates,
+14 ms for 92-day daily waste, 12 ms for 366-day weekly waste, 24–25 ms per
+ranking page and 1.5 ms for the current inventory rollup. The plans used scoped
+index or bitmap access on narrower fact queries and sequential scans with hash
+joins for the broader organization aggregates. Sorts stayed in memory and the
+reported plans had no temporary block I/O. These are local warm-fixture
+measurements. [Analytics API](architecture/analytics-api.md) ·
+[ADR-024](decisions/024-operational-analytics.md)
+
+**Executed for Milestone 7.2.1 from `980e37d`.** Windows Python 3.12.12
+installed and imported the independent ML package with PyArrow 26.0.1 using
+uv 0.10.2. The locked ML sync and lock check passed. **86 ML tests** passed,
+including ordered multi-part validation, logical hash comparisons, recovery,
+and concurrent processes exercising the same version claim. Ruff lint and
+formatting and strict mypy across **13 ML Python files** passed. The example
+published and then reused a verified four-row dataset in a local root. The
+lock contains a Linux CPython 3.12 x86-64 wheel. Linux execution was unverified
+because WSL access was denied in the execution environment.
+
+All **363 backend tests** passed with the existing Starlette/httpx
+deprecation warning. Ruff lint and formatting, strict mypy across **108**
+backend Python files and the backend uv lock check passed. OpenAPI still
+reports **79 operations across 61 paths**. Development and guarded test
+PostgreSQL 17.12 had **Alembic 0007**, **23 application tables** and **204
+matching named constraints**, with no metadata differences. The checks used
+the documented Windows/WSL IPv4 loopback override. No backend code, lock,
+migration or permission changes were needed. Checks also passed for 263
+internal documentation links and anchors, Git whitespace, credential
+patterns, generated artifact ignores, and tracked artifact sizes.
+[Dataset foundation](architecture/dataset-foundation.md) ·
+[ADR-025](decisions/025-dataset-foundation.md)
+
+**Executed for MVP-BE-01.** All **156 ML tests** and **384 backend tests**
+passed, including the guarded PostgreSQL integration tests. The existing
+Starlette/httpx warning remains. Ruff, configured strict mypy, and both uv
+lock checks passed. Both databases reported Alembic **0007 (head)** with no
+metadata drift. Fresh Windows inference and backend installs and a non-root
+Linux container smoke test ran without optional ML dependencies. OpenAPI lists
+**80 operations**. The synthetic dataset published and reused successfully
+under a fresh root, and backtesting reproduced **15.75% WAPE** for Seasonal
+Naive (7) on simulated observations.
+The guarded listing query returned seven days in about **3.3 ms** on a local
+fixture with 2,400 older rows. PostgreSQL read the bounded headers once using
+the existing sales timestamp index. This fixture does not establish production
+latency.
+
 ## 6. Important architectural constraints
 
 - Services own business transaction boundaries. Repositories issue queries and locks without committing. Keep HTTP concerns in routes and validation in schemas. [Backend architecture](architecture/backend-architecture.md)
@@ -123,23 +201,26 @@ checks and foreign keys, and no unexpected Alembic operations.
 
 ## 7. Remaining limitations and technical debt
 
-- **Catalogue write throughput** — Management writes to one organization serialize on its row. Later inventory, sales and waste work needs its own lock design. Store, category and product reactivation remain deferred. [Catalogue write serialization](decisions/018-catalogue-write-serialization.md)
+- **Catalogue write throughput** — Management writes to one organization serialize on its row. Participating inventory, sales and waste writers use listing and batch coordination. Store, category and product reactivation remain deferred. [Catalogue write serialization](decisions/018-catalogue-write-serialization.md) · [Sales coordination](decisions/022-sales-fefo.md)
 - **Procurement boundaries** — Submission records an internal order. Totals exclude taxes, freight and other fees. Orders with receipts cannot be cancelled. Partial-order closure, supplier returns and reversals are deferred. [Procurement API](architecture/procurement-api.md)
 - **Inventory boundaries** — Expiry derives from the store-local date. Same-actor writes serialize. Distinct receipt keys or actors can duplicate physical stock. Expected-balance comparison cannot detect intervening changes that restore the same quantity. Lifecycle requests have no automatic cleanup. Ledger and status records are append-only through application services. Downgrade rejects history that revision 0004 cannot represent. [Inventory operations ADR](decisions/021-inventory-operations.md)
 - **Sales boundaries** — A sale is limited to 50 listings and 200 allocations. The FEFO guarantee covers participating writers. Listing and actor contention can serialize work. External references do not independently deduplicate sales. Estimated batch costs can produce estimated profitability. Incompatible cost currencies leave profit and margin null. [Sales API](architecture/sales-api.md)
 - **Waste boundaries** — An operator report describes one batch and observed disposal. Reasons can leave the underlying cause unresolved. Distinct keys or actors can duplicate a disposal. Estimated costs produce estimated acquisition-cost impact. Reversals and historical imports require separate workflows. [Waste API](architecture/waste-api.md)
+- **Analytics boundaries** — Store inventory is a current snapshot. Historical transaction groups use current product labels and immutable financial snapshots. Bounded response sizes still allow aggregation work to grow with transactional volume. Local query plans do not establish production throughput. [Metric definitions](architecture/analytics-metrics.md) · [Operational analytics ADR](decisions/024-operational-analytics.md)
 - **Public deployment prerequisites** — HTTPS, browser cookie transport and CSRF protections, rate and request-size limits, compromised-password screening and Argon2 load testing, secure account recovery, audit logging, session retention cleanup, signing-key rotation and least-privilege database roles. The current bearer/JSON transport serves local development and API clients. [Deployment boundary](architecture/authentication.md#bootstrap-and-deployment-boundary)
 - **Migration compatibility** — `/health/ready` verifies database connectivity only. Verify compatibility between the deployed application and the database migration revision before production deployment. [Backend architecture](architecture/backend-architecture.md#request-lifecycle-and-transaction-ownership)
-- **Non-blocking development limitations** — The development database still uses the local superuser. The optional API image build remains unverified. The Starlette/httpx warning remains. Debugger locals, container environment inspection and server or proxy logs sit outside application diagnostic controls. [Development environment](architecture/development-environment.md)
+- **Non-blocking development limitations** — The development database still uses the local superuser. The Starlette/httpx warning remains. Debugger locals, container environment inspection and server or proxy logs sit outside application diagnostic controls. [Development environment](architecture/development-environment.md)
+- **Forecasting limits** — Unknown days block inference. Stockouts and incomplete capture can censor recorded sales. A listing edit, including a price or threshold change, restarts the conservative history eligibility period. Synthetic data deliberately used weekly seasonality. Real-world accuracy and waste reduction remain unmeasured. Eight existing exploration typing errors remain outside the runtime type-check targets. [Synthetic evaluation](../ml/reports/mvp_forecast_evaluation.md)
 - **Timezone verification** — The Windows backend resolved representative IANA keys with the locked dependency. Direct Linux and container runtime checks were unavailable in this execution environment. The API base image recipe includes system timezone data and the store validation tests exercise representative keys on future runners. [Catalogue API](architecture/catalogue-api.md#request-and-response-fields)
 
 ## 8. Next milestone
 
-Milestone 7 covers operational analytics and data preparation, including
-source-labelled historical sales ingestion. The design needs to preserve
-the difference between expiry and observed disposal, account for incomplete
-batch outcomes, and keep historical imports separate from live deductions.
-[Waste data interpretation](architecture/waste-api.md#future-analytics-interpretation)
+MVP-BE-02 will project unsold inventory by applying forecast sales to eligible
+batches in FEFO order through their expiry dates. Follow with explainable
+replenishment and discount recommendations, dashboard work, and an end-to-end
+MVP demonstration. Milestones 7.2.2 and 7.2.3 remain on the post-MVP roadmap for
+authorized M5 acquisition, EDA, and point-in-time dataset preparation.
+[Updated project plan](architecture/WasteWise_AI_Project_Plan_Updated.md)
 
 ## 9. Documentation map
 
@@ -155,6 +236,8 @@ batch outcomes, and keep historical imports separate from live deductions.
 | [Inventory API](architecture/inventory-api.md) | Receiving, idempotency, batch history and expiry behavior |
 | [Sales API](architecture/sales-api.md) | Live sale contract, historical financial totals and visibility |
 | [Waste API](architecture/waste-api.md) | Observed disposal, WASTE movements, acquisition cost and visibility |
+| [Analytics API](architecture/analytics-api.md) and [metric definitions](architecture/analytics-metrics.md) | Store and organization reports, periods, snapshot guarantees and metric interpretation |
+| [Dataset foundation](architecture/dataset-foundation.md) and [ML setup](../ml/README.md) | Dataset contracts, provenance, local publication, reproducible fixture and integration boundaries |
 | [Development environment](architecture/development-environment.md) and [README](../README.md) | Database safety, local setup and verification commands |
 | [ADR index](decisions/README.md) | Accepted decisions and reserved identifiers |
 

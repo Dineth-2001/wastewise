@@ -23,15 +23,17 @@ def live(user: User | None, record: AuthSession | None, now: datetime) -> bool:
     )
 
 
-def authenticated(db: Session, cfg: AuthSettings, bearer: str) -> tuple[User, AuthSession]:
-    uid, sid = decode(cfg, bearer)
+def authenticated(
+    db: Session, cfg: AuthSettings, bearer: str, *, reference_at: datetime | None = None
+) -> tuple[User, AuthSession]:
+    uid, sid = decode(cfg, bearer, reference_at=reference_at)
     row = db.execute(
         select(User, AuthSession)
         .join(AuthSession, AuthSession.user_id == User.id)
         .where(User.id == uid, AuthSession.id == sid)
         .execution_options(populate_existing=True)
     ).one_or_none()
-    if not row or not live(row[0], row[1], datetime.now(UTC)):
+    if not row or not live(row[0], row[1], reference_at or datetime.now(UTC)):
         raise AuthError
     return row[0], row[1]
 

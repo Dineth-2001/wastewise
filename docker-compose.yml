@@ -16,7 +16,9 @@ services:
       retries: 10
       start_period: 5s
   api:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     environment:
       DATABASE_URL: ${DOCKER_DATABASE_URL:?Set DOCKER_DATABASE_URL with host db in .env}
       ENVIRONMENT: development

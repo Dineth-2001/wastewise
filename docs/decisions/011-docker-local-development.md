@@ -23,4 +23,6 @@ Reconstructed from the project plan and current implementation. Compose makes ve
 
 ## Consequences and trade-offs
 
-Windows and WSL use separate Python environments. The optional Compose API image build remains unverified.
+Windows and WSL use separate Python environments. The Compose API builds from
+the repository root so it can install the sibling ML inference dependency.
+[Forecasting ADR](026-operational-forecasting.md)

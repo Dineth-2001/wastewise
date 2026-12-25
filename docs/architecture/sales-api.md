@@ -110,3 +110,5 @@ payment fees, operating expenses and other unmodelled costs. Currency
 conversion is outside this workflow.
 
 Waste deductions take the same listing lock before locking a batch. A sale sees waste committed before it obtains that listing lock and recomputes eligibility from the resulting balance. [Waste API](waste-api.md)
+
+Period sales totals and store-local daily buckets reuse historical item and allocation values. See the [operational analytics sales definitions](analytics-metrics.md#sales).

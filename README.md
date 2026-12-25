@@ -1,4 +1,4 @@
-﻿# WasteWise AI
+# WasteWise AI
 
 WasteWise AI is a supermarket food waste reduction platform planned around batch
 inventory, demand forecasting and inventory optimization.
@@ -8,7 +8,7 @@ inventory, demand forecasting and inventory optimization.
 The inventory backend supports purchase-order receiving, opening stock, batch adjustments,
 quarantine and release, operational reports and an append-only ledger. Sales record
 transactional FEFO allocations and historical financial snapshots. Waste recording deducts observed disposal from exact batches.
-Revision `0007` defines twenty-three application tables.
+Store and organization analytics report recorded sales and waste with a separate current store inventory snapshot. On-demand listing forecasts use recorded sales and a seven-day Seasonal Naive baseline. Revision `0007` defines twenty-three application tables.
 [Current project status](docs/PROJECT_STATUS.md)
 
 ## Documentation
@@ -26,8 +26,24 @@ Revision `0007` defines twenty-three application tables.
 | [Inventory API](docs/architecture/inventory-api.md) | Receiving, idempotency, batch and movement history |
 | [Sales API](docs/architecture/sales-api.md) | Transactional sales, FEFO and historical financials |
 | [Waste API](docs/architecture/waste-api.md) | Observed disposal, WASTE ledger links and historical acquisition cost |
+| [Operational analytics](docs/architecture/analytics-api.md) | Read-only reports, permissions, date ranges, and [metric definitions](docs/architecture/analytics-metrics.md) |
+| [Store sales forecasts](docs/architecture/forecasts-api.md) | On-demand predictions, history eligibility and API responses |
+| [Dataset foundation](docs/architecture/dataset-foundation.md) | Local Parquet contracts, provenance, validation and publication |
 | [Development environment](docs/architecture/development-environment.md) | Host/container boundaries and database safeguards |
 | [ADR index](docs/decisions/README.md) | Accepted architectural decisions and reserved IDs |
+
+## Dataset foundation
+
+The independent [ML project](ml/README.md) validates and publishes local
+daily sales observations with source-labelled manifests. The reproducible
+fixture workflow uses original data and a separate uv lock and environment.
+[Local data layout](data/README.md)
+
+Backend uv installs the sibling `ml/` package for in-process inference. Keep
+both directories in the checkout. The backend runs on operational PostgreSQL
+sales and requires no synthetic dataset or optional ML dependencies. The
+[synthetic evaluation report](ml/reports/mvp_forecast_evaluation.md) documents
+performance on simulated sales with weekly seasonality.
 
 ## Stack and structure
 
@@ -239,7 +255,7 @@ Alternatively, inside WSL at the root:
 
 ```bash
 docker compose up -d --build api
-docker compose exec api /app/.venv/bin/alembic current
+docker compose exec api /app/backend/.venv/bin/alembic current
 ```
 
 Use either the host API or container API on port 8000. Apply migrations explicitly

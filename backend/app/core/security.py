@@ -83,7 +83,9 @@ def issue(
     ), exp - iat
 
 
-def decode(cfg: AuthSettings, token: str) -> tuple[UUID, UUID]:
+def decode(
+    cfg: AuthSettings, token: str, *, reference_at: datetime | None = None
+) -> tuple[UUID, UUID]:
     try:
         if len(token) > 4096 or jwt.get_unverified_header(token) != {
             "alg": "HS256",
@@ -96,7 +98,12 @@ def decode(cfg: AuthSettings, token: str) -> tuple[UUID, UUID]:
             algorithms=["HS256"],
             issuer=cfg.jwt_issuer,
             audience=cfg.jwt_audience,
-            options={"require": ["iat", "exp", "sub", "sid", "iss", "aud"], "strict_aud": True},
+            options={
+                "require": ["iat", "exp", "sub", "sid", "iss", "aud"],
+                "strict_aud": True,
+                "verify_iat": reference_at is None,
+                "verify_exp": reference_at is None,
+            },
         )
         if set(data) != {"sub", "sid", "iss", "aud", "iat", "exp"}:
             raise AuthError
@@ -105,7 +112,8 @@ def decode(cfg: AuthSettings, token: str) -> tuple[UUID, UUID]:
             (str(uid), str(sid)) != (data["sub"], data["sid"])
             or any(type(data[k]) is not int for k in ("iat", "exp"))
             or not 0 < data["exp"] - data["iat"] <= cfg.access_ttl_seconds
-            or data["iat"] > datetime.now(UTC).timestamp()
+            or data["iat"] > (reference_at or datetime.now(UTC)).timestamp()
+            or (reference_at is not None and data["exp"] <= reference_at.timestamp())
         ):
             raise AuthError
         return uid, sid

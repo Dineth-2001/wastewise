@@ -101,3 +101,5 @@ distinct from live deductions and retain the estimated acquisition cost
 provenance in future analytical data. Features must be available at the
 prediction instant. Later disposal outcomes belong in labels and must
 stay out of earlier features.
+
+Store and organization reports use confirmed waste records for counts, acquisition costs and trends. See the [operational analytics waste definitions](analytics-metrics.md#waste).
