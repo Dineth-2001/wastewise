@@ -32,6 +32,11 @@ Seasonal Naive (7) inside the API process. The inference package and the
 optional local dataset workflow share a source tree and have distinct
 dependency requirements. [Forecast API](forecasts-api.md)
 
+Listing expiry projection combines that forecast with recorded sales today
+and current batch balances in one operational snapshot. A deterministic
+FEFO simulation estimates expiry waste and acquisition-cost exposure.
+[Waste projection API](waste-projection-api.md)
+
 The standalone ML project publishes validated, source-labelled daily sales
 datasets to local Parquet and JSON manifests. Its file store and dependency
 lock are separate from the backend. No operational extraction or benchmark
@@ -69,7 +74,8 @@ flowchart LR
 | Implemented foundation | Health, authentication, catalogue management, procurement, inventory operations, sales, waste and operational analytics APIs with database-backed sessions and scoped role checks |
 | Implemented dataset foundation | Independent ML environment, local Parquet, source lineage, manifest validation and safe publication for canonical daily sales |
 | Implemented MVP forecasting | On-demand, store-scoped listing forecasts using a statistical baseline over recorded sales |
-| Next MVP capabilities | Forecast-based waste projection, replenishment and discount recommendations, React dashboard and end-to-end demonstration |
+| Implemented MVP waste projection | On-demand listing expiry scenarios over current batches and recorded-sales forecasts |
+| Next MVP capabilities | Replenishment and discount recommendations, React dashboard and end-to-end demonstration |
 | Research after MVP | Authorized M5 ingestion and EDA, point-in-time dataset preparation, advanced forecasting, inventory simulation and policy evaluation |
 | Conditional proposals | Redis and Celery for scheduling when required, MLflow and artifact storage for model lifecycle, and AWS hosting. The roadmap mentions EC2/S3 as candidates and RDS as optional. |
 

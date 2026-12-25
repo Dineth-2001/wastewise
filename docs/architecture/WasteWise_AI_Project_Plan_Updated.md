@@ -524,7 +524,8 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 | MVP-ML-03 through MVP-ML-05. Contracts, Baselines and Evaluation | Complete. Three baselines evaluated by expanding-window backtesting of simulated sales. [Evaluation report](../../ml/reports/mvp_forecast_evaluation.md) |
 | MVP-ML-06. Forecasting Interface | Complete. Public inference-only service, replaceable model and standalone demo. |
 | MVP-BE-01. Operational Forecasting | Implemented. On-demand scoped listing forecasts over recorded sales. [API contract](forecasts-api.md) |
-| MVP-BE-02. Forecast-based Waste Projection | Next. Deterministic batch-level FEFO projection using forecast sales and expiry dates. |
+| MVP-BE-02. Forecast-based Waste Projection | Implemented. Deterministic batch-level FEFO projection with daily results and acquisition-cost exposure. [API contract](waste-projection-api.md) |
+| MVP-BE-03. Replenishment Recommendations | Next. Recommend replenishment from forecast demand, available inventory, incoming orders, and purchasing constraints. |
 | 7.2.2. M5 Ingestion and Exploratory Data Analysis | Post-MVP. Authorized local ingestion, source-specific validation, scale measurements and EDA. |
 | 7.2.3. Forecasting Dataset Preparation | Post-MVP. Point-in-time feature and target contracts, reproducible derived datasets and temporal splits. |
 | 8. Quality and documentation | CI, full integration suite, migration checks, ADRs, API and setup documentation |
@@ -534,7 +535,7 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 -   [ ] Complete backend milestones 1–8.
 -   [x] Implement product and batch inventory management.
 -   [x] Generate reproducible simulated sales, evaluate baselines, and integrate the default forecast.
--   [ ] Project unsold batch quantities at expiry with forecast sales and FEFO.
+-   [x] Project unsold batch quantities at expiry with forecast sales and FEFO.
 -   [ ] Implement rule-based replenishment and discount recommendations.
 -   [ ] Build functional dashboard.
 -   [ ] Evaluate business outcomes against baseline policies.

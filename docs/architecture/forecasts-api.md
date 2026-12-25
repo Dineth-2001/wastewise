@@ -20,6 +20,10 @@ in that timezone. The first prediction covers the **entire current local calenda
 day**, including the hours before generation. Today's sales and future events are
 outside the input window.
 
+The [waste projection endpoint](waste-projection-api.md) uses this whole-day
+forecast and current-day recorded sales to estimate the forecast quantity
+remaining today.
+
 The first eligible history day follows the latest local date of store creation,
 product creation, listing creation, or listing update. The catalogue has no
 activation history. A price or threshold edit therefore restarts the same

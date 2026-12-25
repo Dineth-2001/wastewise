@@ -27,9 +27,10 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 | MVP-ML-03 through MVP-ML-05 — Contracts, baselines and evaluation | Typed forecasting contracts, three baseline models and expanding-window evaluation on simulated sales. |
 | MVP-ML-06 — Inference interface | Public replaceable forecasting service, output validation, dependency-free inference and standalone demonstration. |
 | MVP-BE-01 — Operational forecasting | One scoped on-demand listing forecast backed by recorded sales. [Forecast API](architecture/forecasts-api.md) |
+| MVP-BE-02 — Forecast-based waste projection | One scoped listing expiry scenario with daily and batch outcomes and acquisition-cost exposure. [Projection API](architecture/waste-projection-api.md) |
 
-**Next milestone** — MVP-BE-02, Forecast-based waste projection, after review
-of MVP-BE-01. M5 ingestion and advanced forecasting are deferred until after
+**Next milestone** — MVP-BE-03, Replenishment Recommendations, after review
+of MVP-BE-02. M5 ingestion and advanced forecasting are deferred until after
 the platform MVP.
 
 ## 3. Current technology stack
@@ -51,6 +52,7 @@ the platform MVP.
 - **Operational analytics** — Store-local sales and waste, reason and product breakdowns, a current inventory overview, and a UTC organization overview. Reports reuse existing role grants, financial snapshots and inventory eligibility in a PostgreSQL read-only, repeatable-read transaction. [Analytics API](architecture/analytics-api.md) · [Metric definitions](architecture/analytics-metrics.md)
 - **Dataset foundation** — The independent ML project stores canonical daily sales as local Parquet with source lineage, strict manifests and quality reports. Validated dataset versions are published under a per-version claim. An original local fixture exercises publication, reuse and reading. [Dataset foundation](architecture/dataset-foundation.md)
 - **Operational forecasting** — Seasonal Naive (7) estimates recorded sales for 1–14 days from the most recent seven completed local dates with eligible recorded observations. The endpoint uses a read-only snapshot and the independent inference package. [Forecasting ADR](decisions/026-operational-forecasting.md)
+- **Waste projection** — The listing service adjusts the current day's forecast for recorded sales, simulates FEFO over current sellable balances, and estimates projected expiry exposure by acquisition currency and provenance. [Projection ADR](decisions/027-expiry-waste-projection.md)
 - **Test isolation and diagnostics** — PostgreSQL integration and migration tests require the explicit `wastewise_test` database and restricted role, verified before use. Database and signing settings are separate. Application and CLI boundaries sanitize database errors, and database parameter hiding and log controls limit credential exposure.
 
 ## 5. Current verification baseline
@@ -192,6 +194,30 @@ fixture with 2,400 older rows. PostgreSQL read the bounded headers once using
 the existing sales timestamp index. This fixture does not establish production
 latency.
 
+**Executed for MVP-BE-02.** All **404 backend tests**, including guarded
+PostgreSQL integration tests, and all **156 ML tests** passed. The focused
+projection suite had 20 tests. The existing Starlette/httpx warning remains.
+Ruff, configured strict mypy, and both uv lock checks passed. The complete API
+examples round-trip through the response schema, and OpenAPI lists 81 operations.
+Development and guarded PostgreSQL both reported Alembic `0007 (head)` with no
+metadata changes. The Linux API image built and ran inference and expiry simulation
+as a non-root user.
+
+On the local guarded fixture, the grouped inventory read returned two
+currency groups in about 5.7 ms and the 5,000-row detail read took about
+7.4 ms. PostgreSQL used sequential inventory and receipt scans with a hash
+join for that dense fixture. The current-day sum over 6,000 sales used the
+existing sales timestamp and sale-item indexes and took about 16.6 ms.
+All three plans used shared buffers without physical or temporary I/O.
+An independent, fully rolled-back fixture with 5,000 positive batches in
+one listing and 6,000 additional sales measured 11.7 ms for grouped stock,
+12.8 ms for details, and 17.1 ms for current-day sales. Its inventory plans
+used the positive-stock index and a nested-loop receipt join.
+At the cap, a 14-day request with a fixture forecast and 200 detail rows
+took about 222 ms and serialized 91,237 bytes. The pure simulation with
+tracing enabled took about 146 ms and peaked at 1,833,850 traced bytes.
+These local measurements do not establish production throughput.
+
 ## 6. Important architectural constraints
 
 - Services own business transaction boundaries. Repositories issue queries and locks without committing. Keep HTTP concerns in routes and validation in schemas. [Backend architecture](architecture/backend-architecture.md)
@@ -211,13 +237,14 @@ latency.
 - **Migration compatibility** — `/health/ready` verifies database connectivity only. Verify compatibility between the deployed application and the database migration revision before production deployment. [Backend architecture](architecture/backend-architecture.md#request-lifecycle-and-transaction-ownership)
 - **Non-blocking development limitations** — The development database still uses the local superuser. The Starlette/httpx warning remains. Debugger locals, container environment inspection and server or proxy logs sit outside application diagnostic controls. [Development environment](architecture/development-environment.md)
 - **Forecasting limits** — Unknown days block inference. Stockouts and incomplete capture can censor recorded sales. A listing edit, including a price or threshold change, restarts the conservative history eligibility period. Synthetic data deliberately used weekly seasonality. Real-world accuracy and waste reduction remain unmeasured. Eight existing exploration typing errors remain outside the runtime type-check targets. [Synthetic evaluation](../ml/reports/mvp_forecast_evaluation.md)
+- **Projection limits** — Today's adjustment uses unverified transaction capture. The projection assumes no future stock changes or demand interventions. Beyond-horizon dated balances remain unresolved. Detail pages recompute on a live snapshot and the listing input cap is 5,000 positive batches. [Projection metrics](architecture/waste-projection-metrics.md)
 - **Timezone verification** — The Windows backend resolved representative IANA keys with the locked dependency. Direct Linux and container runtime checks were unavailable in this execution environment. The API base image recipe includes system timezone data and the store validation tests exercise representative keys on future runners. [Catalogue API](architecture/catalogue-api.md#request-and-response-fields)
 
 ## 8. Next milestone
 
-MVP-BE-02 will project unsold inventory by applying forecast sales to eligible
-batches in FEFO order through their expiry dates. Follow with explainable
-replenishment and discount recommendations, dashboard work, and an end-to-end
+MVP-BE-03 will develop replenishment recommendations using forecast demand,
+available stock, purchase orders, and purchasing constraints. Follow with
+discount recommendations, dashboard work, and an end-to-end
 MVP demonstration. Milestones 7.2.2 and 7.2.3 remain on the post-MVP roadmap for
 authorized M5 acquisition, EDA, and point-in-time dataset preparation.
 [Updated project plan](architecture/WasteWise_AI_Project_Plan_Updated.md)
