@@ -15,6 +15,7 @@ from app.api.v1.sales import router as sales_router
 from app.api.v1.sales import writes as sales_writes
 from app.api.v1.waste import router as waste_router
 from app.api.v1.waste import writes as waste_writes
+from app.api.v1.waste_projection import router as waste_projection_router
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(auth_router)
@@ -30,3 +31,4 @@ router.include_router(waste_router)
 router.include_router(waste_writes)
 router.include_router(analytics_router)
 router.include_router(forecasts_router)
+router.include_router(waste_projection_router)

@@ -151,6 +151,10 @@ The reusable FEFO query uses the same sellable eligibility with an explicit stor
 It orders by expiry ascending with nulls last, receipt instant and UUID. It provides read-only
 selection for future work.
 
+For a forecast-based expiry scenario over one listing's current batches, see
+the [waste projection API](waste-projection-api.md). Its simulated expiry
+quantities are separate from the current physical balances shown here.
+
 ## Boundaries and errors
 
 Positive physical stock blocks retiring a store, listing, product or category even when expired or quarantined. Confirmed disposal uses the waste-recording API and writes linked WASTE movements. Expiry remains a derived condition. Partial-order closure, returns and receipt reversals are deferred. [Waste API](waste-api.md)

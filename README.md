@@ -9,6 +9,8 @@ The inventory backend supports purchase-order receiving, opening stock, batch ad
 quarantine and release, operational reports and an append-only ledger. Sales record
 transactional FEFO allocations and historical financial snapshots. Waste recording deducts observed disposal from exact batches.
 Store and organization analytics report recorded sales and waste with a separate current store inventory snapshot. On-demand listing forecasts use recorded sales and a seven-day Seasonal Naive baseline. Revision `0007` defines twenty-three application tables.
+Store listing waste projections use those forecasts and current batch balances
+to estimate expiry outcomes under deterministic FEFO.
 [Current project status](docs/PROJECT_STATUS.md)
 
 ## Documentation
@@ -28,6 +30,7 @@ Store and organization analytics report recorded sales and waste with a separate
 | [Waste API](docs/architecture/waste-api.md) | Observed disposal, WASTE ledger links and historical acquisition cost |
 | [Operational analytics](docs/architecture/analytics-api.md) | Read-only reports, permissions, date ranges, and [metric definitions](docs/architecture/analytics-metrics.md) |
 | [Store sales forecasts](docs/architecture/forecasts-api.md) | On-demand predictions, history eligibility and API responses |
+| [Store waste projections](docs/architecture/waste-projection-api.md) | Listing projections, current-day adjustment and acquisition-cost exposure |
 | [Dataset foundation](docs/architecture/dataset-foundation.md) | Local Parquet contracts, provenance, validation and publication |
 | [Development environment](docs/architecture/development-environment.md) | Host/container boundaries and database safeguards |
 | [ADR index](docs/decisions/README.md) | Accepted architectural decisions and reserved IDs |

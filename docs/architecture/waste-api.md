@@ -91,7 +91,11 @@ failures. A missing movement on a selected historical record produces a
 generic 500. Records are immutable through the application. Reversals
 and historical imports remain outside this workflow.
 
-## Future analytics interpretation
+## Projection and analytics
+
+The [waste projection API](waste-projection-api.md) estimates expiry outcomes
+from a listing's current inventory and recorded-sales forecast. Confirmed waste
+is the operator-recorded disposal and actual inventory movement described here.
 
 Expiry alone is insufficient evidence of a positive waste label. Waste
 records represent operator-reported disposal outcomes. A missing record

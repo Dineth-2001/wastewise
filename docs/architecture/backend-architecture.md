@@ -120,6 +120,16 @@ services can call the forecasting service within their own authorized read
 snapshot. The available and unavailable responses carry coverage metadata.
 [Forecast API](forecasts-api.md) · [Forecasting ADR](../decisions/026-operational-forecasting.md)
 
+## Waste projection
+
+The listing projection service resolves the current scoped inventory,
+acquisition costs, today's sales, and forecast in the same read-only
+snapshot. It calls the operational forecast service directly. The pure
+expiry simulation takes Decimal quantities and dated batch balances,
+while the orchestration service handles valuation, overflow, and paging.
+[Projection API](waste-projection-api.md) ·
+[Projection ADR](../decisions/027-expiry-waste-projection.md)
+
 ## Errors, testing and authorization
 
 Readiness returns a generic 503 when its query fails. The API sanitizes
