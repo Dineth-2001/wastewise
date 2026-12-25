@@ -11,12 +11,20 @@ environments are platform-specific. uv uses `backend/pyproject.toml`,
 `backend/.python-version` and `backend/uv.lock` to reproduce the dependency set.
 [Environment and Python setup](../../README.md#environment-and-python-setup)
 
+Backend uv installs `wastewise-ml` from the sibling `ml/` directory. The ML
+project retains its own lock and platform-specific environment. Use the
+[ML setup commands](../../ml/README.md) for inference, datasets, or exploration.
+After editing ML source, reinstall the path dependency with
+`uv sync --project backend --locked --reinstall-package wastewise-ml` before
+testing the backend. Refresh both locks when changing shared package metadata.
+
 Compose runs PostgreSQL 17 with a health check and publishes its port on loopback.
 The `postgres_data` named volume mounts at `/var/lib/postgresql/data`. It holds
 both local databases and persists across container replacement. Keep it when
 troubleshooting. The optional API service reaches PostgreSQL via `db` on the
-Compose network, and receives environment configuration from Compose. Its image
-build remains unverified. [Docker and PostgreSQL](../../README.md#docker-and-postgresql)
+Compose network, and receives environment configuration from Compose. The image
+uses the root context and the checked-in backend Dockerfile and ignore rules.
+[Docker and PostgreSQL](../../README.md#docker-and-postgresql)
 
 ## Configuration and secrets
 

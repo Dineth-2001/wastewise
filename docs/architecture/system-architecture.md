@@ -1,13 +1,13 @@
 # System architecture
 
 WasteWise AI is a modular monolith for supermarket inventory and food waste reduction.
-The backend records batch inventory, sales and confirmed waste and exposes operational reports. The roadmap adds data preparation, forecasting and decision support in stages.
+The backend records batch inventory, sales and confirmed waste and exposes operational reports and on-demand listing forecasts. The roadmap adds forecast-based decision support in stages.
 [Updated project plan](WasteWise_AI_Project_Plan_Updated.md)
 
 ## Implemented system
 
 FastAPI exposes unversioned liveness and database readiness endpoints, five authentication routes,
-and organization, catalogue, procurement, inventory, sales, waste and analytics routes. PostgreSQL holds twenty-three
+and organization, catalogue, procurement, inventory, sales, waste, analytics and forecasting routes. PostgreSQL holds twenty-three
 application tables at revision `0007`. Requests and business modules share one backend process boundary, and
 SQLAlchemy uses synchronous Psycopg connections. Alembic applies schema changes as
 a separate command. [Backend architecture](backend-architecture.md) ·
@@ -15,8 +15,9 @@ a separate command. [Backend architecture](backend-architecture.md) ·
 
 ```mermaid
 flowchart LR
-    Client["HTTP caller"] -->|"Health, auth, catalogue, procurement, inventory, sales, waste and analytics"| API["FastAPI application"]
+    Client["HTTP caller"] -->|"Health, auth, catalogue, procurement, inventory, sales, waste, analytics and forecasts"| API["FastAPI application"]
     API -->|"Readiness, session and scoped business transactions"| DB[("PostgreSQL 17")]
+    API -->|"In-process forecasting"| ML["wastewise_ml inference"]
     Migration["Alembic command"] -->|"Versioned schema changes"| DB
 ```
 
@@ -25,6 +26,11 @@ including consistency within an organization. Those constraints do not authorize
 caller. The application checks session state and scoped grants on protected routes. The [authentication architecture](authentication.md) defines these checks. Inventory receiving links submitted order lines to physical batches and their opening ledger movements. Inventory operations support opening stock, stock adjustments, quarantine, release, and operational reports. Sales record transactional FEFO deductions with historical financial snapshots. Waste recording deducts operator-reported disposal and preserves its historical acquisition cost. [Catalogue API](catalogue-api.md) · [Procurement API](procurement-api.md) · [Inventory API](inventory-api.md) · [Sales API](sales-api.md) and [Waste API](waste-api.md)
 
 Operational analytics aggregates committed sales and waste and reports current inventory value through scoped PostgreSQL queries. [Analytics API](analytics-api.md)
+
+The operational forecast reads scoped sales from PostgreSQL and invokes
+Seasonal Naive (7) inside the API process. The inference package and the
+optional local dataset workflow share a source tree and have distinct
+dependency requirements. [Forecast API](forecasts-api.md)
 
 The standalone ML project publishes validated, source-labelled daily sales
 datasets to local Parquet and JSON manifests. Its file store and dependency
@@ -38,7 +44,8 @@ The primary workflow runs Python on Windows and Docker Compose in Ubuntu WSL.
 The PostgreSQL port is published on loopback. Development and automated tests use
 separate databases and roles in the same PostgreSQL container. A named volume
 persists both databases. Compose also defines an optional API container that uses
-the internal `db` service name. Its image build has not been verified.
+the internal `db` service name. Its image builds from the repository root with
+the sibling backend and ML source trees.
 [Development environment](development-environment.md)
 
 ```mermaid
@@ -51,7 +58,7 @@ flowchart LR
             Test
         end
         PG --- Volume[("postgres_data volume")]
-        Optional["Optional API container, build unverified"] -.->|"SQL via db service"| Dev
+        Optional["Optional API container"] -.->|"SQL via db service"| Dev
     end
 ```
 
@@ -61,8 +68,9 @@ flowchart LR
 | --- | --- |
 | Implemented foundation | Health, authentication, catalogue management, procurement, inventory operations, sales, waste and operational analytics APIs with database-backed sessions and scoped role checks |
 | Implemented dataset foundation | Independent ML environment, local Parquet, source lineage, manifest validation and safe publication for canonical daily sales |
-| Planned application capabilities | Authorized M5 ingestion and EDA, forecasting dataset preparation, and a React dashboard |
-| Planned analytical work | Retail demand forecasting, inventory simulation, waste prediction, optimization and evaluation against baselines |
+| Implemented MVP forecasting | On-demand, store-scoped listing forecasts using a statistical baseline over recorded sales |
+| Next MVP capabilities | Forecast-based waste projection, replenishment and discount recommendations, React dashboard and end-to-end demonstration |
+| Research after MVP | Authorized M5 ingestion and EDA, point-in-time dataset preparation, advanced forecasting, inventory simulation and policy evaluation |
 | Conditional proposals | Redis and Celery for scheduling when required, MLflow and artifact storage for model lifecycle, and AWS hosting. The roadmap mentions EC2/S3 as candidates and RDS as optional. |
 
 ```mermaid

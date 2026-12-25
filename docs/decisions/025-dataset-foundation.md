@@ -20,6 +20,8 @@ filesystem and separate environments keep the foundation small. A shared
 registry, ingestion service or distributed store can be evaluated when a
 workflow requires one.
 
-Milestone 7.2.2 handles authorized M5 ingestion, representative scale
-measurements and EDA. Milestone 7.2.3 handles forecasting dataset
-preparation and temporal validation. [Dataset reference](../architecture/dataset-foundation.md)
+MVP-BE-01 adds an inference-only backend dependency on the ML package and
+continues to keep analytical data files local. Authorized M5 ingestion,
+scale measurements, EDA, and advanced dataset preparation are deferred until
+after the MVP. [Forecasting ADR](026-operational-forecasting.md) ·
+[Dataset reference](../architecture/dataset-foundation.md)

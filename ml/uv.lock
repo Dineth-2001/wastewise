@@ -759,38 +759,43 @@ wheels = [
 name = "wastewise-ml"
 version = "0.1.0"
 source = { editable = "." }
-dependencies = [
-    { name = "duckdb" },
-    { name = "numpy" },
-    { name = "pandas" },
+
+[package.optional-dependencies]
+dataset = [
     { name = "pyarrow" },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "ipykernel" },
-    { name = "matplotlib" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
+]
+exploration = [
+    { name = "duckdb" },
+    { name = "ipykernel" },
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "pandas" },
     { name = "seaborn" },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "duckdb", specifier = ">=2.0.1" },
-    { name = "numpy", specifier = ">=2.5.5" },
-    { name = "pandas", specifier = ">=3.1.2" },
-    { name = "pyarrow", specifier = ">=26,<27" },
-]
+requires-dist = [{ name = "pyarrow", marker = "extra == 'dataset'", specifier = ">=26,<27" }]
+provides-extras = ["dataset"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "ipykernel", specifier = ">=7.4.0" },
-    { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "mypy", specifier = ">=1.14,<2" },
     { name = "pytest", specifier = ">=8,<10" },
     { name = "ruff", specifier = ">=0.9,<1" },
+]
+exploration = [
+    { name = "duckdb", specifier = ">=2.0.1" },
+    { name = "ipykernel", specifier = ">=7.4.0" },
+    { name = "matplotlib", specifier = ">=3.11.2" },
+    { name = "numpy", specifier = ">=2.5.5" },
+    { name = "pandas", specifier = ">=3.1.2" },
     { name = "seaborn", specifier = ">=0.13.2" },
 ]
 

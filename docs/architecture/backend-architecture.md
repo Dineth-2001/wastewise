@@ -1,15 +1,15 @@
 # Backend architecture
 
 The backend is a layered modular monolith. Health, authentication, catalogue,
-procurement, inventory, sales, waste and analytics routes share the request session dependency. Twenty-three SQLAlchemy models establish
+procurement, inventory, sales, waste, analytics and forecasting routes share the request session dependency. Twenty-three SQLAlchemy models establish
 persistence. [Schema reference](database-schema.md)
 
 | Layer | Implemented today | Convention for business modules |
 | --- | --- | --- |
-| `api/` | Health routes, session dependency, and v1 authentication, catalogue, procurement, inventory, sales, waste and analytics routers. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
-| `schemas/` | Health, authentication, catalogue, procurement, inventory, sales, waste and analytics contracts, including paged responses. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
-| `services/` | Readiness, authentication, current scope checks, catalogue management, procurement, inventory operations, transactional sales and confirmed waste. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
-| `repositories/` | Readiness check, authentication lookups and locks, scoped catalogue, procurement, inventory, sales and waste queries. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
+| `api/` | Health routes, session dependency, and v1 authentication, catalogue, procurement, inventory, sales, waste, analytics and forecast routers. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
+| `schemas/` | Health, authentication, catalogue, procurement, inventory, sales, waste, analytics and forecast contracts, including paged responses. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
+| `services/` | Readiness, authentication, current scope checks, catalogue management, procurement, inventory operations, transactional sales, confirmed waste, analytics and forecasting. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
+| `repositories/` | Readiness check, authentication lookups and locks, scoped catalogue, procurement, inventory, sales, waste and reporting queries, and daily listing sales for forecasting. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
 | `models/` | Twenty-three typed SQLAlchemy mappings registered with shared metadata. | Represent persistent entities and database constraints. |
 | `db/` | Declarative base, engine, session factory and test database guards. | Supply persistence infrastructure to the application and tooling. |
 | `core/` | Separate database and signing settings, password hashing and JWT validation. | Maintain shared configuration and infrastructure policy. |
@@ -108,6 +108,17 @@ establishes a fresh snapshot and can observe new commits and revocations.
 The analytics repository groups sale headers, items and allocations independently,
 then combines bounded aggregates, and reuses inventory eligibility and receipt-cost
 joins. [Analytics API](analytics-api.md) ? [ADR-024](../decisions/024-operational-analytics.md)
+
+## Forecasting
+
+The listing forecast route starts the same read-only, repeatable-read
+transaction pattern as analytics and uses its database reference instant for
+authentication and store-local dates. The forecasting service resolves scoped
+catalogue metadata, converts seven days of decimal sale-item sums into a typed
+ML history, and calls the independent in-process `ForecastService`. Future
+services can call the forecasting service within their own authorized read
+snapshot. The available and unavailable responses carry coverage metadata.
+[Forecast API](forecasts-api.md) · [Forecasting ADR](../decisions/026-operational-forecasting.md)
 
 ## Errors, testing and authorization
 

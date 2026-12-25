@@ -520,26 +520,30 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 | 6.2. Waste recording | Confirmed disposal, exact batch deductions, historical cost and scoped history in revision 0007. |
 | 7.1. Operational Analytics | Store and organization reports over live sales, waste and current inventory. [Metric definitions](analytics-metrics.md) |
 | 7.2.1. Dataset Foundation and Source Provenance | Independent environment and validated, versioned local publication for canonical daily sales. [Dataset foundation](dataset-foundation.md) |
-| 7.2.2. M5 Ingestion and Exploratory Data Analysis | Authorized local ingestion, source-specific validation, scale measurements and EDA. |
-| 7.2.3. Forecasting Dataset Preparation | Point-in-time feature and target contracts, reproducible derived datasets and temporal splits. |
+| MVP-ML-01 and MVP-ML-02. Synthetic Sales and Publication | Complete. Original reproducible simulated daily sales and immutable publication. |
+| MVP-ML-03 through MVP-ML-05. Contracts, Baselines and Evaluation | Complete. Three baselines evaluated by expanding-window backtesting of simulated sales. [Evaluation report](../../ml/reports/mvp_forecast_evaluation.md) |
+| MVP-ML-06. Forecasting Interface | Complete. Public inference-only service, replaceable model and standalone demo. |
+| MVP-BE-01. Operational Forecasting | Implemented. On-demand scoped listing forecasts over recorded sales. [API contract](forecasts-api.md) |
+| MVP-BE-02. Forecast-based Waste Projection | Next. Deterministic batch-level FEFO projection using forecast sales and expiry dates. |
+| 7.2.2. M5 Ingestion and Exploratory Data Analysis | Post-MVP. Authorized local ingestion, source-specific validation, scale measurements and EDA. |
+| 7.2.3. Forecasting Dataset Preparation | Post-MVP. Point-in-time feature and target contracts, reproducible derived datasets and temporal splits. |
 | 8. Quality and documentation | CI, full integration suite, migration checks, ADRs, API and setup documentation |
 
 ### MVP checklist
 
 -   [ ] Complete backend milestones 1–8.
--   [ ] Select dataset and perform EDA.
--   [ ] Implement product and batch inventory management.
--   [ ] Implement and compare forecasting models.
--   [ ] Build perishable inventory simulator.
--   [ ] Calculate expected waste.
--   [ ] Implement inventory optimization.
+-   [x] Implement product and batch inventory management.
+-   [x] Generate reproducible simulated sales, evaluate baselines, and integrate the default forecast.
+-   [ ] Project unsold batch quantities at expiry with forecast sales and FEFO.
+-   [ ] Implement rule-based replenishment and discount recommendations.
 -   [ ] Build functional dashboard.
 -   [ ] Evaluate business outcomes against baseline policies.
 -   [ ] Deploy and document application.
 
 ### Post-MVP extensions
 
--   [ ] Intelligent discount recommendations.
+-   [ ] Authorized M5 ingestion, EDA, and advanced forecasting with independent temporal evaluation.
+-   [ ] Perishable inventory simulation and advanced replenishment and markdown optimization.
 -   [ ] Anomaly detection.
 -   [ ] Explainable AI.
 -   [ ] Automated retraining and drift monitoring.

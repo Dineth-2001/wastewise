@@ -23,8 +23,14 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 | 6.2 — Waste Recording and Transactional Inventory Deduction | Confirmed disposal, exact batch deductions, historical acquisition cost and scoped waste history in revision 0007 |
 | 7.1 — Operational Analytics | Six scoped read-only reports over live sales, recorded waste and the current store inventory snapshot. Revision 0007 is unchanged. |
 | 7.2.1 — Dataset Foundation and Source Provenance | Separate ML environment, canonical daily sales Parquet, versioned provenance manifests, streaming quality checks and immutable local publication. |
+| MVP-ML-01 and MVP-ML-02 — Synthetic sales and publication | Reproducible 3,600-row simulated daily sales dataset with immutable publication and verification. |
+| MVP-ML-03 through MVP-ML-05 — Contracts, baselines and evaluation | Typed forecasting contracts, three baseline models and expanding-window evaluation on simulated sales. |
+| MVP-ML-06 — Inference interface | Public replaceable forecasting service, output validation, dependency-free inference and standalone demonstration. |
+| MVP-BE-01 — Operational forecasting | One scoped on-demand listing forecast backed by recorded sales. [Forecast API](architecture/forecasts-api.md) |
 
-**Next milestone** — 7.2.2, M5 Ingestion and Exploratory Data Analysis, subject to design review and authorized acquisition.
+**Next milestone** — MVP-BE-02, Forecast-based waste projection, after review
+of MVP-BE-01. M5 ingestion and advanced forecasting are deferred until after
+the platform MVP.
 
 ## 3. Current technology stack
 
@@ -44,6 +50,7 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 - **Waste** — Live operator-reported disposal deducts an exact batch with an atomically linked WASTE movement, historical cost, idempotent replay and optional terminal closure. [Waste API](architecture/waste-api.md)
 - **Operational analytics** — Store-local sales and waste, reason and product breakdowns, a current inventory overview, and a UTC organization overview. Reports reuse existing role grants, financial snapshots and inventory eligibility in a PostgreSQL read-only, repeatable-read transaction. [Analytics API](architecture/analytics-api.md) · [Metric definitions](architecture/analytics-metrics.md)
 - **Dataset foundation** — The independent ML project stores canonical daily sales as local Parquet with source lineage, strict manifests and quality reports. Validated dataset versions are published under a per-version claim. An original local fixture exercises publication, reuse and reading. [Dataset foundation](architecture/dataset-foundation.md)
+- **Operational forecasting** — Seasonal Naive (7) estimates recorded sales for 1–14 days from the most recent seven completed local dates with eligible recorded observations. The endpoint uses a read-only snapshot and the independent inference package. [Forecasting ADR](decisions/026-operational-forecasting.md)
 - **Test isolation and diagnostics** — PostgreSQL integration and migration tests require the explicit `wastewise_test` database and restricted role, verified before use. Database and signing settings are separate. Application and CLI boundaries sanitize database errors, and database parameter hiding and log controls limit credential exposure.
 
 ## 5. Current verification baseline
@@ -171,6 +178,20 @@ patterns, generated artifact ignores, and tracked artifact sizes.
 [Dataset foundation](architecture/dataset-foundation.md) ·
 [ADR-025](decisions/025-dataset-foundation.md)
 
+**Executed for MVP-BE-01.** All **156 ML tests** and **384 backend tests**
+passed, including the guarded PostgreSQL integration tests. The existing
+Starlette/httpx warning remains. Ruff, configured strict mypy, and both uv
+lock checks passed. Both databases reported Alembic **0007 (head)** with no
+metadata drift. Fresh Windows inference and backend installs and a non-root
+Linux container smoke test ran without optional ML dependencies. OpenAPI lists
+**80 operations**. The synthetic dataset published and reused successfully
+under a fresh root, and backtesting reproduced **15.75% WAPE** for Seasonal
+Naive (7) on simulated observations.
+The guarded listing query returned seven days in about **3.3 ms** on a local
+fixture with 2,400 older rows. PostgreSQL read the bounded headers once using
+the existing sales timestamp index. This fixture does not establish production
+latency.
+
 ## 6. Important architectural constraints
 
 - Services own business transaction boundaries. Repositories issue queries and locks without committing. Keep HTTP concerns in routes and validation in schemas. [Backend architecture](architecture/backend-architecture.md)
@@ -188,16 +209,18 @@ patterns, generated artifact ignores, and tracked artifact sizes.
 - **Analytics boundaries** — Store inventory is a current snapshot. Historical transaction groups use current product labels and immutable financial snapshots. Bounded response sizes still allow aggregation work to grow with transactional volume. Local query plans do not establish production throughput. [Metric definitions](architecture/analytics-metrics.md) · [Operational analytics ADR](decisions/024-operational-analytics.md)
 - **Public deployment prerequisites** — HTTPS, browser cookie transport and CSRF protections, rate and request-size limits, compromised-password screening and Argon2 load testing, secure account recovery, audit logging, session retention cleanup, signing-key rotation and least-privilege database roles. The current bearer/JSON transport serves local development and API clients. [Deployment boundary](architecture/authentication.md#bootstrap-and-deployment-boundary)
 - **Migration compatibility** — `/health/ready` verifies database connectivity only. Verify compatibility between the deployed application and the database migration revision before production deployment. [Backend architecture](architecture/backend-architecture.md#request-lifecycle-and-transaction-ownership)
-- **Non-blocking development limitations** — The development database still uses the local superuser. The optional API image build remains unverified. The Starlette/httpx warning remains. Debugger locals, container environment inspection and server or proxy logs sit outside application diagnostic controls. [Development environment](architecture/development-environment.md)
+- **Non-blocking development limitations** — The development database still uses the local superuser. The Starlette/httpx warning remains. Debugger locals, container environment inspection and server or proxy logs sit outside application diagnostic controls. [Development environment](architecture/development-environment.md)
+- **Forecasting limits** — Unknown days block inference. Stockouts and incomplete capture can censor recorded sales. A listing edit, including a price or threshold change, restarts the conservative history eligibility period. Synthetic data deliberately used weekly seasonality. Real-world accuracy and waste reduction remain unmeasured. Eight existing exploration typing errors remain outside the runtime type-check targets. [Synthetic evaluation](../ml/reports/mvp_forecast_evaluation.md)
 - **Timezone verification** — The Windows backend resolved representative IANA keys with the locked dependency. Direct Linux and container runtime checks were unavailable in this execution environment. The API base image recipe includes system timezone data and the store validation tests exercise representative keys on future runners. [Catalogue API](architecture/catalogue-api.md#request-and-response-fields)
 
 ## 8. Next milestone
 
-Milestone 7.2.2 covers authorized M5 acquisition, source-specific ingestion,
-scale measurements and exploratory analysis. Confirm competition terms,
-release identity and historical cutoff before acquiring data. Milestone
-7.2.3 will define point-in-time features, targets and temporal validation
-using the source-labelled observation contracts. [Dataset foundation](architecture/dataset-foundation.md)
+MVP-BE-02 will project unsold inventory by applying forecast sales to eligible
+batches in FEFO order through their expiry dates. Follow with explainable
+replenishment and discount recommendations, dashboard work, and an end-to-end
+MVP demonstration. Milestones 7.2.2 and 7.2.3 remain on the post-MVP roadmap for
+authorized M5 acquisition, EDA, and point-in-time dataset preparation.
+[Updated project plan](architecture/WasteWise_AI_Project_Plan_Updated.md)
 
 ## 9. Documentation map
 

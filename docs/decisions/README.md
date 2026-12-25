@@ -26,6 +26,7 @@ contemporaneous decision record.
 | [ADR-023](023-waste-recording.md) | Record observed waste against an exact batch and ledger movement | Accepted |
 | [ADR-024](024-operational-analytics.md) | Aggregate operational analytics in PostgreSQL with read-only snapshots | Accepted |
 | [ADR-025](025-dataset-foundation.md) | Publish source-labelled analytical datasets as versioned local Parquet | Accepted |
+| [ADR-026](026-operational-forecasting.md) | Forecast listing sales on demand using the independent ML inference package | Accepted |
 
 Rationale in the ADRs is reconstructed from the project plan and implementation
 where earlier records did not capture the discussion. Reserved identifiers remain

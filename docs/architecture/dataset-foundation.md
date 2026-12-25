@@ -157,7 +157,7 @@ that an item existed for the whole dataset. A failing run can return
 diagnostics through DatasetInvalid. The publisher does not repair, impute
 or discard defective records into a published version.
 
-Milestone 7.2.2 will measure peak memory, staging disk, projection and filter
+Post-MVP milestone 7.2.2 will measure peak memory, staging disk, projection and filter
 benefits, row group sizing and partition counts on representative M5 inputs.
 Use bounded sorting and coarse partitions if needed, preserving globally
 ordered parts. Avoid file-per-series layouts.
