@@ -113,6 +113,11 @@ tables and preserve tenant isolation for any future approved export. See the
 
 ## Agent workflow
 
+Follow the MVP-first milestone sequence in the project plan. Start each
+milestone by verifying its branch baseline and reviewing the design. Keep
+advanced forecasting research and infrastructure on the post-MVP roadmap
+unless explicitly requested.
+
 Before implementing a task:
 
 1. Inspect the existing repository.
@@ -130,4 +135,4 @@ After implementing a task:
 
 Do not implement unrelated features, silently change requirements, delete existing work or introduce new infrastructure without approval.
 
-Implement only the requested milestone. Defer frontend development, machine learning, Redis, Celery and cloud deployment until explicitly requested.
+Implement only the requested milestone. Defer frontend development, new ML training, Redis, Celery and cloud deployment until explicitly requested. Preserve existing operational forecasting and shared FEFO contracts. When optimizing replenishment reads, retain scoped receipt integrity and provenance checks and reconcile immutable received quantities across split receipts. [Replenishment policy](docs/architecture/replenishment-policy.md)

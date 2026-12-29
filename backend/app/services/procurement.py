@@ -9,6 +9,8 @@ from pydantic import BaseModel
 from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Session
 
+from app.core.order_quantities import meets_order_terms
+from app.core.order_quantities import whole_unit as whole_unit
 from app.core.security import AuthSettings
 from app.models import Product, PurchaseOrder, PurchaseOrderItem, Store, Supplier, SupplierProduct
 from app.repositories import catalogue, organizations
@@ -47,8 +49,6 @@ from app.services.catalogue_access import (
     mutation,
     scope,
 )
-
-COUNT_UNITS = {"each", "pack", "box"}
 
 
 def found[T](row: T | None) -> T:
@@ -179,10 +179,6 @@ def require_active_product(db: Session, org_id: UUID, product_id: UUID) -> Produ
     if not product.is_active or not category.is_active:
         raise Conflict("inactive_product", "Product is not eligible for purchasing")
     return product
-
-
-def whole_unit(unit: str, *values: Decimal) -> bool:
-    return unit not in COUNT_UNITS or all(v == v.to_integral_value() for v in values)
 
 
 def check_configuration(unit: str, minimum: Decimal, multiple: Decimal) -> None:
@@ -454,11 +450,7 @@ def update_order(
 
 
 def validate_quantity(quantity: Decimal, terms: SupplierProduct, unit: str) -> None:
-    if (
-        not whole_unit(unit, quantity, terms.minimum_order_quantity, terms.order_multiple)
-        or quantity < terms.minimum_order_quantity
-        or quantity % terms.order_multiple != 0
-    ):
+    if not meets_order_terms(quantity, terms.minimum_order_quantity, terms.order_multiple, unit):
         raise Conflict(
             "quantity_outside_order_terms", "Quantity does not meet current ordering terms"
         )

@@ -57,6 +57,11 @@ Purchase-order reads on inactive stores require include_inactive_store=true and 
 
 ## Errors and transactions
 
+The [replenishment endpoint](replenishment-api.md) uses store-authorized
+submitted order progress and current quote visibility to recommend an
+operational quantity. A manager can use that quantity in ordinary draft
+creation, subject to the workflow's current quote and eligibility checks.
+
 Errors use detail.code and detail.message. Missing and invisible resources return the same 404. Visible scopes denied by permission return 403. Recognized state, quote, and uniqueness conflicts return 409. Input validation returns 422. Recognized transient database errors return 503 and unexpected failures return generic 500. Expected integrity errors are translated after rollback by SQLSTATE and named constraint. SQL and connection diagnostics remain private.
 
 Services own commits and rollbacks. [Procurement locking](../decisions/019-procurement-locking.md) explains how order writes coordinate with catalogue and supplier retirement. The [database schema](database-schema.md#procurement-tables) documents storage and constraints.

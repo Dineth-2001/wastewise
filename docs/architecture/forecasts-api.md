@@ -23,6 +23,8 @@ outside the input window.
 The [waste projection endpoint](waste-projection-api.md) uses this whole-day
 forecast and current-day recorded sales to estimate the forecast quantity
 remaining today.
+The [replenishment endpoint](replenishment-api.md) uses the same adjustment
+with a fixed 14-day forecast and supplier-specific arrival and coverage dates.
 
 The first eligible history day follows the latest local date of store creation,
 product creation, listing creation, or listing update. The catalogue has no

@@ -484,7 +484,9 @@ Use the [README](../../README.md) for development setup.
 
 ## 12. Development roadmap
 
-Estimated 16 weeks part-time, subject to implementation and data availability. Backend-first sequencing is now the priority.
+The backend milestone list below governs the MVP-first sequence. The schedule
+is an earlier planning estimate. Authorized M5 ingestion, EDA, and advanced
+forecasting remain post-MVP work.
 
 | Weeks | Work |
 |---|---|
@@ -525,7 +527,8 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 | MVP-ML-06. Forecasting Interface | Complete. Public inference-only service, replaceable model and standalone demo. |
 | MVP-BE-01. Operational Forecasting | Implemented. On-demand scoped listing forecasts over recorded sales. [API contract](forecasts-api.md) |
 | MVP-BE-02. Forecast-based Waste Projection | Implemented. Deterministic batch-level FEFO projection with daily results and acquisition-cost exposure. [API contract](waste-projection-api.md) |
-| MVP-BE-03. Replenishment Recommendations | Next. Recommend replenishment from forecast demand, available inventory, incoming orders, and purchasing constraints. |
+| MVP-BE-03. Replenishment Recommendations | Completed and approved. One listing decision using forecast demand, scheduled outstanding receipts, and ordering constraints. [API contract](replenishment-api.md) · [Policy and metrics](replenishment-policy.md) |
+| MVP-BE-04. Discount Recommendations | Next. Evaluate advisory discounts for a listing using expiry risk and pricing constraints. |
 | 7.2.2. M5 Ingestion and Exploratory Data Analysis | Post-MVP. Authorized local ingestion, source-specific validation, scale measurements and EDA. |
 | 7.2.3. Forecasting Dataset Preparation | Post-MVP. Point-in-time feature and target contracts, reproducible derived datasets and temporal splits. |
 | 8. Quality and documentation | CI, full integration suite, migration checks, ADRs, API and setup documentation |
@@ -536,7 +539,8 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 -   [x] Implement product and batch inventory management.
 -   [x] Generate reproducible simulated sales, evaluate baselines, and integrate the default forecast.
 -   [x] Project unsold batch quantities at expiry with forecast sales and FEFO.
--   [ ] Implement rule-based replenishment and discount recommendations.
+-   [x] Implement forecast-based replenishment recommendations.
+-   [ ] Implement expiry-aware discount recommendations.
 -   [ ] Build functional dashboard.
 -   [ ] Evaluate business outcomes against baseline policies.
 -   [ ] Deploy and document application.

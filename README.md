@@ -11,6 +11,8 @@ transactional FEFO allocations and historical financial snapshots. Waste recordi
 Store and organization analytics report recorded sales and waste with a separate current store inventory snapshot. On-demand listing forecasts use recorded sales and a seven-day Seasonal Naive baseline. Revision `0007` defines twenty-three application tables.
 Store listing waste projections use those forecasts and current batch balances
 to estimate expiry outcomes under deterministic FEFO.
+The replenishment recommendation compares current supplier terms and
+expected arrivals using a bounded, read-only FEFO scenario.
 [Current project status](docs/PROJECT_STATUS.md)
 
 ## Documentation
@@ -31,6 +33,7 @@ to estimate expiry outcomes under deterministic FEFO.
 | [Operational analytics](docs/architecture/analytics-api.md) | Read-only reports, permissions, date ranges, and [metric definitions](docs/architecture/analytics-metrics.md) |
 | [Store sales forecasts](docs/architecture/forecasts-api.md) | On-demand predictions, history eligibility and API responses |
 | [Store waste projections](docs/architecture/waste-projection-api.md) | Listing projections, current-day adjustment and acquisition-cost exposure |
+| [Store replenishment recommendations](docs/architecture/replenishment-api.md) | Advisory order-now decisions and supplier constraints |
 | [Dataset foundation](docs/architecture/dataset-foundation.md) | Local Parquet contracts, provenance, validation and publication |
 | [Development environment](docs/architecture/development-environment.md) | Host/container boundaries and database safeguards |
 | [ADR index](docs/decisions/README.md) | Accepted architectural decisions and reserved IDs |

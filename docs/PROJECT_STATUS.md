@@ -28,9 +28,10 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 | MVP-ML-06 — Inference interface | Public replaceable forecasting service, output validation, dependency-free inference and standalone demonstration. |
 | MVP-BE-01 — Operational forecasting | One scoped on-demand listing forecast backed by recorded sales. [Forecast API](architecture/forecasts-api.md) |
 | MVP-BE-02 — Forecast-based waste projection | One scoped listing expiry scenario with daily and batch outcomes and acquisition-cost exposure. [Projection API](architecture/waste-projection-api.md) |
+| MVP-BE-03 — Replenishment Recommendations | Completed and approved. One advisory order-now decision for a listing, with scheduled outstanding receipts, supplier constraints and strict expiry checks. [Replenishment API](architecture/replenishment-api.md) · [Policy and metrics](architecture/replenishment-policy.md) · [ADR-028](decisions/028-advisory-replenishment.md) |
 
-**Next milestone** — MVP-BE-03, Replenishment Recommendations, after review
-of MVP-BE-02. M5 ingestion and advanced forecasting are deferred until after
+**Next milestone** — MVP-BE-04, Discount Recommendations. M5 ingestion and
+advanced forecasting are deferred until after
 the platform MVP.
 
 ## 3. Current technology stack
@@ -53,6 +54,7 @@ the platform MVP.
 - **Dataset foundation** — The independent ML project stores canonical daily sales as local Parquet with source lineage, strict manifests and quality reports. Validated dataset versions are published under a per-version claim. An original local fixture exercises publication, reuse and reading. [Dataset foundation](architecture/dataset-foundation.md)
 - **Operational forecasting** — Seasonal Naive (7) estimates recorded sales for 1–14 days from the most recent seven completed local dates with eligible recorded observations. The endpoint uses a read-only snapshot and the independent inference package. [Forecasting ADR](decisions/026-operational-forecasting.md)
 - **Waste projection** — The listing service adjusts the current day's forecast for recorded sales, simulates FEFO over current sellable balances, and estimates projected expiry exposure by acquisition currency and provenance. [Projection ADR](decisions/027-expiry-waste-projection.md)
+- **Replenishment** — The advisory service combines forecast sales, current sellable stock and dated outstanding supply, then compares bounded new-order scenarios under procurement and expiry constraints. [Replenishment ADR](decisions/028-advisory-replenishment.md)
 - **Test isolation and diagnostics** — PostgreSQL integration and migration tests require the explicit `wastewise_test` database and restricted role, verified before use. Database and signing settings are separate. Application and CLI boundaries sanitize database errors, and database parameter hiding and log controls limit credential exposure.
 
 ## 5. Current verification baseline
@@ -218,6 +220,41 @@ took about 222 ms and serialized 91,237 bytes. The pure simulation with
 tracing enabled took about 146 ms and peaked at 1,833,850 traced bytes.
 These local measurements do not establish production throughput.
 
+**Executed for MVP-BE-03.** All **420 backend tests**, including guarded
+PostgreSQL integration tests, and **156 ML tests** passed. The existing
+Starlette/httpx warning remains. The 29 focused replenishment and simulation
+checks also passed. Ruff lint and formatting, configured strict mypy,
+and both uv lock checks passed. Development and guarded PostgreSQL have
+23 application tables at Alembic `0007 (head)`, with no ORM metadata drift.
+OpenAPI lists 82 operations across 64 paths. All five complete response examples round-trip with their
+expected decisions and quantity and cost checks. The Linux image built
+and ran forecast inference and replenishment as a non-root user in a
+network-isolated container.
+
+The approved limits are 5,000 positive physical batches, 256 scoped open
+purchase-order lines, 16 eligible suppliers, and three distinct candidate
+quantities per supplier. The service forecasts 14 local dates, uses
+three-day review and post-delivery coverage windows, and returns at most
+three alternative suppliers. The joint cap allows 49 simulations including
+the baseline. [Replenishment policy](architecture/replenishment-policy.md)
+
+The guarded joint-cap fixture included 128 split receipts. An untraced
+request with a fixture forecast took **915 ms** for **49 simulations**,
+including **600 ms** of policy execution, and returned 6,545 bytes. The
+traced request took 6.362 s and peaked at **12.93 MB** of traced allocations
+(12,929,551 bytes).
+
+In the rolled-back plan fixture, indexed stock and current-day sales over
+6,000 headers took about 13.8 ms and 16.2 ms. The raw per-line receipt sum and
+the bounded per-line sum with provenance validation returned the same
+256 quantities. They took about 10.5 ms and 323 ms, with 15,443 and 1,369,478
+shared buffer hits respectively. In a prior run over the same data shape,
+pre-aggregation took about 1.31 s and timed out
+during the earlier full suite. The selected shape uses order-item indexes,
+and the receipt identity check can still use a sequential scan under local
+planner estimates. The plans had no physical reads or temporary I/O in the
+reported run. These fixture results do not establish production throughput.
+
 ## 6. Important architectural constraints
 
 - Services own business transaction boundaries. Repositories issue queries and locks without committing. Keep HTTP concerns in routes and validation in schemas. [Backend architecture](architecture/backend-architecture.md)
@@ -238,13 +275,14 @@ These local measurements do not establish production throughput.
 - **Non-blocking development limitations** — The development database still uses the local superuser. The Starlette/httpx warning remains. Debugger locals, container environment inspection and server or proxy logs sit outside application diagnostic controls. [Development environment](architecture/development-environment.md)
 - **Forecasting limits** — Unknown days block inference. Stockouts and incomplete capture can censor recorded sales. A listing edit, including a price or threshold change, restarts the conservative history eligibility period. Synthetic data deliberately used weekly seasonality. Real-world accuracy and waste reduction remain unmeasured. Eight existing exploration typing errors remain outside the runtime type-check targets. [Synthetic evaluation](../ml/reports/mvp_forecast_evaluation.md)
 - **Projection limits** — Today's adjustment uses unverified transaction capture. The projection assumes no future stock changes or demand interventions. Beyond-horizon dated balances remain unresolved. Detail pages recompute on a live snapshot and the listing input cap is 5,000 positive batches. [Projection metrics](architecture/waste-projection-metrics.md)
+- **Replenishment receipt validation** — Query optimization is deferred. The guarded fixture with 256 open lines and 128 split receipts measured 323 ms and 1,369,478 shared buffer hits for receipt validation. Future optimization must preserve scoped receipt integrity and provenance checks, exact aggregation of immutable received batch quantities without split-receipt fanout, and rejection of inconsistent relationships or negative outstanding balances. [Replenishment policy](architecture/replenishment-policy.md) · [Procurement API](architecture/procurement-api.md)
+- **Replenishment assumptions** — Expected delivery dates are unconfirmed, same-day arrivals are assumed available before remaining sales, and the product's default shelf life is an assumption for future receipts. Missing perishable shelf life can exclude incoming stock or block a new recommendation. Dated balances past day 13 remain unresolved. The strict waste guard can reject orders that trade additional expiry waste for improved service. Recommendations are advisory, and real-world savings and waste reduction remain unmeasured. [Replenishment policy](architecture/replenishment-policy.md)
 - **Timezone verification** — The Windows backend resolved representative IANA keys with the locked dependency. Direct Linux and container runtime checks were unavailable in this execution environment. The API base image recipe includes system timezone data and the store validation tests exercise representative keys on future runners. [Catalogue API](architecture/catalogue-api.md#request-and-response-fields)
 
 ## 8. Next milestone
 
-MVP-BE-03 will develop replenishment recommendations using forecast demand,
-available stock, purchase orders, and purchasing constraints. Follow with
-discount recommendations, dashboard work, and an end-to-end
+MVP-BE-04 will develop advisory discount recommendations using forecast
+sales, expiry risk and pricing constraints. Follow with dashboard work and an end-to-end
 MVP demonstration. Milestones 7.2.2 and 7.2.3 remain on the post-MVP roadmap for
 authorized M5 acquisition, EDA, and point-in-time dataset preparation.
 [Updated project plan](architecture/WasteWise_AI_Project_Plan_Updated.md)
@@ -265,11 +303,12 @@ authorized M5 acquisition, EDA, and point-in-time dataset preparation.
 | [Waste API](architecture/waste-api.md) | Observed disposal, WASTE movements, acquisition cost and visibility |
 | [Analytics API](architecture/analytics-api.md) and [metric definitions](architecture/analytics-metrics.md) | Store and organization reports, periods, snapshot guarantees and metric interpretation |
 | [Dataset foundation](architecture/dataset-foundation.md) and [ML setup](../ml/README.md) | Dataset contracts, provenance, local publication, reproducible fixture and integration boundaries |
+| [Replenishment API](architecture/replenishment-api.md) and [policy and metrics](architecture/replenishment-policy.md) | Advisory order-now decisions, receipt assumptions, resource limits and examples |
 | [Development environment](architecture/development-environment.md) and [README](../README.md) | Database safety, local setup and verification commands |
 | [ADR index](decisions/README.md) | Accepted decisions and reserved identifiers |
 
 ## 10. Handover instructions
 
 1. Read [AGENTS.md](../AGENTS.md), this status document, the project plan and the architecture references above. Inspect the actual models, authorization dependencies, service transaction boundaries, migration history and PostgreSQL test guards before proposing the design.
-2. Check `git status --short --branch` and `git log -1 --oneline` for the current checkout. Use the recorded snapshots above to identify the commit that was inspected and the Milestone 3.1 implementation checkpoint.
+2. Check `git status --short --branch`, `git log -1 --oneline`, and the intended branch ancestry before beginning the next milestone. Identify any pending work and verify that the branch contains the required implementation.
 3. Use the README for local setup and verification. Check PostgreSQL availability and the guarded test connection before rerunning integration tests. Report fresh results separately from earlier baselines. Begin the next milestone with its design review and record verified outcomes here after each completed milestone.

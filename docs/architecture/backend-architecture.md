@@ -130,6 +130,16 @@ while the orchestration service handles valuation, overflow, and paging.
 [Projection API](waste-projection-api.md) ·
 [Projection ADR](../decisions/027-expiry-waste-projection.md)
 
+## Replenishment recommendations
+
+The read-only listing recommendation reuses the forecasting session and scoped
+inventory and procurement reads. The pure decision policy compares a baseline
+with dated submitted supply and a bounded set of new-order candidates in the
+shared FEFO simulator. Candidate evaluation maintains fixed coverage windows
+and applies operational ordering terms, arrival stock targets, and a strict
+expiry guard. [Recommendation API](replenishment-api.md) ·
+[Replenishment ADR](../decisions/028-advisory-replenishment.md)
+
 ## Errors, testing and authorization
 
 Readiness returns a generic 503 when its query fails. The API sanitizes
