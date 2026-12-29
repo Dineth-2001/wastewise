@@ -128,3 +128,5 @@ Unavailable reasons are evaluated in this order.
 Errors use the existing `detail.code` and `detail.message` envelope. See the
 [forecasting ADR](../decisions/026-operational-forecasting.md) and
 [synthetic model evaluation](../../ml/reports/mvp_forecast_evaluation.md).
+
+The discount service uses this forecast as its recorded-sales baseline. [Discount recommendation](discount-recommendation-api.md)

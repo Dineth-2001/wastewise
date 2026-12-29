@@ -5,7 +5,7 @@ Revision `0002` adds two authentication tables. Revision `0003` adds four
 procurement tables and a supporting store-product key. Revision `0004` adds
 receipts, inventory batches, movements and the supporting order-item key.
 Revision 0005 extends the inventory tables and adds status-event and lifecycle-request
-tables, bringing the total to 19 application tables. Revision 0006 adds sales tables and SALE ledger links for 22 application tables. Revision 0007 adds waste_records and WASTE ledger links for 23 application tables. Analytics remains planned.
+tables, bringing the total to 19 application tables. Revision 0006 adds sales tables and SALE ledger links for 22 application tables. Revision 0007 adds waste_records and WASTE ledger links for 23 application tables. Operational analytics reads these tables.
 [Planned database work](WasteWise_AI_Project_Plan_Updated.md#7-database-design)
 
 All columns are required unless marked nullable. All IDs and foreign-key

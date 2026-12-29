@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from app.api.v1.analytics import router as analytics_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.catalogue import router as catalogue_router
+from app.api.v1.discount_recommendation import router as discount_recommendation_router
 from app.api.v1.forecasts import router as forecasts_router
 from app.api.v1.inventory import mutations as inventory_mutations
 from app.api.v1.inventory import receiving as receiving_router
@@ -34,3 +35,4 @@ router.include_router(analytics_router)
 router.include_router(forecasts_router)
 router.include_router(waste_projection_router)
 router.include_router(replenishment_router)
+router.include_router(discount_recommendation_router)

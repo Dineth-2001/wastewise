@@ -192,3 +192,5 @@ gap prevents a projection regardless of current stock.
 
 Responses carry `Cache-Control: no-store`. Error responses use the existing
 `detail.code` and `detail.message` envelope.
+
+The discount service reuses the current-stock FEFO baseline to assess markdown risk. [Discount recommendation](discount-recommendation-api.md)
