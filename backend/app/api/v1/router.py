@@ -11,6 +11,7 @@ from app.api.v1.inventory import receiving as receiving_router
 from app.api.v1.inventory import router as inventory_router
 from app.api.v1.organizations import router as organizations_router
 from app.api.v1.procurement import router as procurement_router
+from app.api.v1.replenishment import router as replenishment_router
 from app.api.v1.sales import router as sales_router
 from app.api.v1.sales import writes as sales_writes
 from app.api.v1.waste import router as waste_router
@@ -32,3 +33,4 @@ router.include_router(waste_writes)
 router.include_router(analytics_router)
 router.include_router(forecasts_router)
 router.include_router(waste_projection_router)
+router.include_router(replenishment_router)

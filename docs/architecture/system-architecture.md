@@ -37,6 +37,11 @@ and current batch balances in one operational snapshot. A deterministic
 FEFO simulation estimates expiry waste and acquisition-cost exposure.
 [Waste projection API](waste-projection-api.md)
 
+Replenishment recommendations use the same forecast and FEFO domain engine
+with an explicit hypothetical receipt schedule. A scoped advisory read uses
+current supplier terms and committed order progress to compare one-order
+scenarios. [Replenishment API](replenishment-api.md)
+
 The standalone ML project publishes validated, source-labelled daily sales
 datasets to local Parquet and JSON manifests. Its file store and dependency
 lock are separate from the backend. No operational extraction or benchmark
@@ -75,7 +80,8 @@ flowchart LR
 | Implemented dataset foundation | Independent ML environment, local Parquet, source lineage, manifest validation and safe publication for canonical daily sales |
 | Implemented MVP forecasting | On-demand, store-scoped listing forecasts using a statistical baseline over recorded sales |
 | Implemented MVP waste projection | On-demand listing expiry scenarios over current batches and recorded-sales forecasts |
-| Next MVP capabilities | Replenishment and discount recommendations, React dashboard and end-to-end demonstration |
+| Implemented MVP replenishment | Single-listing order-now recommendations with supplier, stock and expiry constraints |
+| Next MVP capabilities | Discount recommendations, React dashboard and end-to-end demonstration |
 | Research after MVP | Authorized M5 ingestion and EDA, point-in-time dataset preparation, advanced forecasting, inventory simulation and policy evaluation |
 | Conditional proposals | Redis and Celery for scheduling when required, MLflow and artifact storage for model lifecycle, and AWS hosting. The roadmap mentions EC2/S3 as candidates and RDS as optional. |
 

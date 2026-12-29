@@ -18,6 +18,9 @@ Each response uses one database reference instant and a read-only repeatable-rea
 snapshot. Dates use the store's IANA timezone. The projection window starts today
 and has an exclusive end date. Today’s whole-day forecast is reduced by sales
 already recorded through the reference instant, with a minimum of zero.
+The shared simulation also supports scheduled receipts for
+[replenishment recommendations](replenishment-api.md). This waste projection
+uses the current stock balance and a scenario without future receipts.
 
 Totals use the full positive inventory through 5,000 batches. The detail page
 orders by expiry with nulls last, receipt timestamp, then UUID. It contains
