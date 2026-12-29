@@ -1,14 +1,15 @@
 # Backend architecture
 
 The backend is a layered modular monolith. Health, authentication, catalogue,
-procurement, inventory, sales, waste, analytics and forecasting routes share the request session dependency. Twenty-three SQLAlchemy models establish
+procurement, inventory, sales, waste, analytics, forecasting, expiry projection,
+replenishment and discount routes share the request session dependency. Twenty-three SQLAlchemy models establish
 persistence. [Schema reference](database-schema.md)
 
 | Layer | Implemented today | Convention for business modules |
 | --- | --- | --- |
-| `api/` | Health routes, session dependency, and v1 authentication, catalogue, procurement, inventory, sales, waste, analytics and forecast routers. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
-| `schemas/` | Health, authentication, catalogue, procurement, inventory, sales, waste, analytics and forecast contracts, including paged responses. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
-| `services/` | Readiness, authentication, current scope checks, catalogue management, procurement, inventory operations, transactional sales, confirmed waste, analytics and forecasting. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
+| `api/` | Health routes, session dependency, and v1 operational, forecast, expiry projection, replenishment and discount routers. | Parse and validate requests, inject dependencies, map outcomes to HTTP responses and attach resource-level authorization. |
+| `schemas/` | Operational, forecast, expiry projection, replenishment and discount contracts, including paged responses. | Define request and response contracts. Keep ORM persistence and sensitive fields out of public responses. |
+| `services/` | Operational use cases and scope checks, forecasting, Decimal FEFO simulation, and advisory replenishment and discount policies. | Own use cases, business rules and transaction boundaries. Coordinate repositories with the same session. |
 | `repositories/` | Readiness check, authentication lookups and locks, scoped catalogue, procurement, inventory, sales, waste and reporting queries, and daily listing sales for forecasting. | Encapsulate reusable scoped persistence queries. Repositories must never independently commit. |
 | `models/` | Twenty-three typed SQLAlchemy mappings registered with shared metadata. | Represent persistent entities and database constraints. |
 | `db/` | Declarative base, engine, session factory and test database guards. | Supply persistence infrastructure to the application and tooling. |
@@ -139,6 +140,15 @@ shared FEFO simulator. Candidate evaluation maintains fixed coverage windows
 and applies operational ordering terms, arrival stock targets, and a strict
 expiry guard. [Recommendation API](replenishment-api.md) ·
 [Replenishment ADR](../decisions/028-advisory-replenishment.md)
+
+## Discount recommendations
+
+The single-listing read reuses the forecast snapshot and scoped projection
+inventory and sales queries. The service prepares the Decimal FEFO inputs and
+passes them to a database-independent policy. Repricing at baseline demand
+reuses its allocations, and a second FEFO run evaluates the analytical
+additional-sales target. [Discount API](discount-recommendation-api.md) ·
+[Discount ADR](../decisions/029-advisory-discount-recommendations.md)
 
 ## Errors, testing and authorization
 

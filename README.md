@@ -13,6 +13,8 @@ Store listing waste projections use those forecasts and current batch balances
 to estimate expiry outcomes under deterministic FEFO.
 The replenishment recommendation compares current supplier terms and
 expected arrivals using a bounded, read-only FEFO scenario.
+The discount recommendation assesses projected expiry over seven local dates
+and evaluates a listing-wide markdown through the end of today.
 [Current project status](docs/PROJECT_STATUS.md)
 
 ## Documentation
@@ -34,6 +36,7 @@ expected arrivals using a bounded, read-only FEFO scenario.
 | [Store sales forecasts](docs/architecture/forecasts-api.md) | On-demand predictions, history eligibility and API responses |
 | [Store waste projections](docs/architecture/waste-projection-api.md) | Listing projections, current-day adjustment and acquisition-cost exposure |
 | [Store replenishment recommendations](docs/architecture/replenishment-api.md) | Advisory order-now decisions and supplier constraints |
+| [Store discount recommendations](docs/architecture/discount-recommendation-api.md) | Advisory markdowns, expiry risk, and financial comparisons |
 | [Dataset foundation](docs/architecture/dataset-foundation.md) | Local Parquet contracts, provenance, validation and publication |
 | [Development environment](docs/architecture/development-environment.md) | Host/container boundaries and database safeguards |
 | [ADR index](docs/decisions/README.md) | Accepted architectural decisions and reserved IDs |
@@ -323,6 +326,19 @@ migration checks. Compose forwards application/migration timeouts to the API.
 
 ## Testing and quality checks
 
+Run these commands from the repository root to keep each suite in its own project directory.
+
+```powershell
+uv run --directory backend --locked pytest
+uv run --directory ml --locked --extra dataset pytest
+```
+
+`--directory` sets the working directory for pytest. With `--project` alone,
+pytest runs from the repository root and can collect tests from both projects.
+The backend suite requires the guarded
+PostgreSQL test database. The ML suite installs PyArrow through the `dataset`
+extra.
+
 From `backend/`:
 
 ```powershell
@@ -365,6 +381,9 @@ can still bypass application safeguards. Never log full connection URLs/password
 
 Database errors omit connection details. See the operational guidance for collecting diagnostics safely. [Credential-safe database diagnostics](docs/architecture/development-environment.md#credential-safe-database-diagnostics)
 
+- If uv reports a cache access error, set a writable cache for the current
+  PowerShell session from the repository root with
+  `$env:UV_CACHE_DIR = Join-Path $PWD '.uv-cache'`.
 - **Docker missing in PowerShell:** use `wsl.exe -d Ubuntu -- ...`; verify Docker
   inside WSL before considering any installation/configuration change.
 - **Connection refused:** check WSL container health, published port, localhost

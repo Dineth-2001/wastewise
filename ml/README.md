@@ -51,8 +51,11 @@ WSL copies of .venv. One option is to set UV_PROJECT_ENVIRONMENT to a dedicated
 Linux directory in WSL, for example with
 `export UV_PROJECT_ENVIRONMENT="$HOME/.cache/wastewise-ml-venv"`.
 
-Quality checks run from ml/ so test discovery and formatting stay within
-this component.
+To run the ML test suite from the repository root, use
+`uv run --directory ml --locked --extra dataset pytest`. This starts pytest in
+`ml/` and installs the PyArrow dependency used by the dataset tests.
+
+Run all quality checks from `ml/`.
 
 ```text
 uv lock --check

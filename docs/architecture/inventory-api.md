@@ -164,3 +164,5 @@ The sanitized error envelope exposes a code and message. Over-receiving, invalid
 Waste movement history supports movement_type=WASTE and returns waste_record_id. The linked movement participates in ledger reconciliation. [Waste API](waste-api.md)
 
 Store-wide current inventory valuation and stock indicators are available in the [analytics overview](analytics-api.md#inventory-and-consistency). The listing, expiry and reconciliation contracts above remain available.
+
+Expiry-aware markdowns use sellable batch balances and historical acquisition costs. [Discount recommendation](discount-recommendation-api.md)

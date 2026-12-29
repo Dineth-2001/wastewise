@@ -29,6 +29,7 @@ contemporaneous decision record.
 | [ADR-026](026-operational-forecasting.md) | Forecast listing sales on demand using the independent ML inference package | Accepted |
 | [ADR-027](027-expiry-waste-projection.md) | Simulate listing expiry waste using current batches and forecasts | Accepted |
 | [ADR-028](028-advisory-replenishment.md) | Evaluate bounded supplier-aware replenishment on demand | Accepted |
+| [ADR-029](029-advisory-discount-recommendations.md) | Recommend expiry-aware listing markdowns on demand | Accepted |
 
 Rationale in the ADRs is reconstructed from the project plan and implementation
 where earlier records did not capture the discussion. Reserved identifiers remain

@@ -212,6 +212,11 @@ Compare traditional inventory policies against ML-driven policies.
 
 ### 5.4 Intelligent discount recommendations
 
+The implemented MVP uses a seven-day expiry assessment, fixed urgency
+tiers, and a same-day advisory price constrained by historical acquisition
+costs. Its extra-sales replay uses an explicit target quantity. The response
+function below is illustrative research scope. [MVP discount policy](discount-policy.md)
+
 Evaluate candidate markdowns using predicted demand, revenue, acquisition cost, waste cost and business constraints. Estimate price elasticity from historical price and sales data where possible. Avoid interpreting observational price associations as causal effects without appropriate evidence.
 
 Illustrative simulator: 100 units, original price LKR 300, acquisition cost LKR 180, baseline demand 65 units. For discount fraction d, assume demand = min(100, round(65 × (1 + 2d))). Revenue = demand × 300 × (1 − d). Batch profit = revenue − 18,000, excluding other costs. Evaluate discounts from 0% to 50%. This response function is assumed, not learned.
@@ -528,7 +533,12 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 | MVP-BE-01. Operational Forecasting | Implemented. On-demand scoped listing forecasts over recorded sales. [API contract](forecasts-api.md) |
 | MVP-BE-02. Forecast-based Waste Projection | Implemented. Deterministic batch-level FEFO projection with daily results and acquisition-cost exposure. [API contract](waste-projection-api.md) |
 | MVP-BE-03. Replenishment Recommendations | Completed and approved. One listing decision using forecast demand, scheduled outstanding receipts, and ordering constraints. [API contract](replenishment-api.md) · [Policy and metrics](replenishment-policy.md) |
-| MVP-BE-04. Discount Recommendations | Next. Evaluate advisory discounts for a listing using expiry risk and pricing constraints. |
+| MVP-BE-04. Discount Recommendations | Implemented. One listing-wide advisory markdown using seven-day expiry risk, a historical price floor, and bounded financial comparisons. [API contract](discount-recommendation-api.md) |
+| Backend quality, performance and hardening | Next. Measure operational paths and address documented backend debt before delivery work. |
+
+After backend hardening, complete CI/CD and reproducible demo data, then
+frontend development, end-to-end testing, and deployment and portfolio
+documentation. Advanced ML and optimization follow the delivered MVP.
 | 7.2.2. M5 Ingestion and Exploratory Data Analysis | Post-MVP. Authorized local ingestion, source-specific validation, scale measurements and EDA. |
 | 7.2.3. Forecasting Dataset Preparation | Post-MVP. Point-in-time feature and target contracts, reproducible derived datasets and temporal splits. |
 | 8. Quality and documentation | CI, full integration suite, migration checks, ADRs, API and setup documentation |
@@ -540,7 +550,7 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 -   [x] Generate reproducible simulated sales, evaluate baselines, and integrate the default forecast.
 -   [x] Project unsold batch quantities at expiry with forecast sales and FEFO.
 -   [x] Implement forecast-based replenishment recommendations.
--   [ ] Implement expiry-aware discount recommendations.
+-   [x] Implement expiry-aware discount recommendations.
 -   [ ] Build functional dashboard.
 -   [ ] Evaluate business outcomes against baseline policies.
 -   [ ] Deploy and document application.

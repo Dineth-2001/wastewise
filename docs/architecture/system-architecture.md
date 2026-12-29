@@ -1,13 +1,16 @@
 # System architecture
 
 WasteWise AI is a modular monolith for supermarket inventory and food waste reduction.
-The backend records batch inventory, sales and confirmed waste and exposes operational reports and on-demand listing forecasts. The roadmap adds forecast-based decision support in stages.
+The backend records batch inventory, sales and confirmed waste. It exposes
+operational reports, listing forecasts, expiry projections, replenishment
+recommendations, and discount recommendations.
 [Updated project plan](WasteWise_AI_Project_Plan_Updated.md)
 
 ## Implemented system
 
 FastAPI exposes unversioned liveness and database readiness endpoints, five authentication routes,
-and organization, catalogue, procurement, inventory, sales, waste, analytics and forecasting routes. PostgreSQL holds twenty-three
+and organization, catalogue, procurement, inventory, sales, waste, analytics,
+forecasting, expiry projection, and recommendation routes. PostgreSQL holds twenty-three
 application tables at revision `0007`. Requests and business modules share one backend process boundary, and
 SQLAlchemy uses synchronous Psycopg connections. Alembic applies schema changes as
 a separate command. [Backend architecture](backend-architecture.md) ·
@@ -15,7 +18,7 @@ a separate command. [Backend architecture](backend-architecture.md) ·
 
 ```mermaid
 flowchart LR
-    Client["HTTP caller"] -->|"Health, auth, catalogue, procurement, inventory, sales, waste, analytics and forecasts"| API["FastAPI application"]
+    Client["HTTP caller"] -->|"Operational APIs, forecasts, projections and recommendations"| API["FastAPI application"]
     API -->|"Readiness, session and scoped business transactions"| DB[("PostgreSQL 17")]
     API -->|"In-process forecasting"| ML["wastewise_ml inference"]
     Migration["Alembic command"] -->|"Versioned schema changes"| DB
@@ -41,6 +44,11 @@ Replenishment recommendations use the same forecast and FEFO domain engine
 with an explicit hypothetical receipt schedule. A scoped advisory read uses
 current supplier terms and committed order progress to compare one-order
 scenarios. [Replenishment API](replenishment-api.md)
+
+Discount recommendations use seven local dates of forecast and FEFO results
+to evaluate a listing-wide markdown for the remainder of today. The price
+floor uses historical acquisition costs and comparisons expose the cost of
+unchanged sales. [Discount API](discount-recommendation-api.md)
 
 The standalone ML project publishes validated, source-labelled daily sales
 datasets to local Parquet and JSON manifests. Its file store and dependency
@@ -81,7 +89,8 @@ flowchart LR
 | Implemented MVP forecasting | On-demand, store-scoped listing forecasts using a statistical baseline over recorded sales |
 | Implemented MVP waste projection | On-demand listing expiry scenarios over current batches and recorded-sales forecasts |
 | Implemented MVP replenishment | Single-listing order-now recommendations with supplier, stock and expiry constraints |
-| Next MVP capabilities | Discount recommendations, React dashboard and end-to-end demonstration |
+| Implemented MVP discounts | Same-day advisory listing markdowns with expiry-risk and financial scenarios |
+| Next milestone | Backend quality, performance and hardening |
 | Research after MVP | Authorized M5 ingestion and EDA, point-in-time dataset preparation, advanced forecasting, inventory simulation and policy evaluation |
 | Conditional proposals | Redis and Celery for scheduling when required, MLflow and artifact storage for model lifecycle, and AWS hosting. The roadmap mentions EC2/S3 as candidates and RDS as optional. |
 
