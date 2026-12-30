@@ -536,7 +536,8 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 | MVP-BE-04. Discount Recommendations | Implemented. One listing-wide advisory markdown using seven-day expiry risk, a historical price floor, and bounded financial comparisons. [API contract](discount-recommendation-api.md) |
 | BQ-01. Backend quality audit | Completed. Verified the backend baseline and recorded findings in the [quality backlog](backend-quality-backlog.md). |
 | BQ-02. Database and API performance | Scoped batch lookup for outstanding-order receipt validation. See [guarded measurements](replenishment-policy.md#outstanding-order-query-performance). |
-| BQ-03. Security and Production Hardening | Next, after BQ-02 review. Align the auth OpenAPI contract and prioritize browser and public deployment safeguards. |
+| BQ-02.1. Open-Order Selection Optimization | Scoped listing-item lookup from eligible orders before receipt validation. See [guarded measurements](replenishment-policy.md#bq-021-open-order-selection). |
+| BQ-03. Security and Production Hardening | Next, after BQ-02.1 review. Start with BQ-03.1 API Contract and Browser Authentication, followed by the remaining public deployment safeguards. |
 | BQ-04. Backend release checkpoint | Planned. Verify the release image, runtime privileges, migration compatibility and recovery. |
 
 After backend hardening, complete CI/CD and reproducible demo data, then

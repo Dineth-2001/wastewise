@@ -22,10 +22,10 @@ and [database role guidance](../../README.md#roles-and-database-safety).
 | ID | Classification | Work and release gate |
 | --- | --- | --- |
 | BQ-M01 | Confirmed performance defect, resolved in BQ-02 | The receipt lookup correlates batches to the full scoped order-item key. The joint-cap fixture met both performance targets with the same quantities and fail-closed validation. See [measurement and integrity verification](replenishment-policy.md#outstanding-order-query-performance). |
-| BQ-M02 | Confirmed API contract defect | Pending for BQ-03. Login and refresh advertise FastAPI's validation schema but send the sanitized error object. Align the schema before the generated-client handoff. |
+| BQ-M02 | Confirmed API contract defect | Pending for BQ-03.1. Login and refresh advertise FastAPI's validation schema but send the sanitized error object. Align the schema before the generated-client handoff. |
 | BQ-M03 | Potential scaling risk | Measure deep sales and ledger history, mixed advice traffic, and pool wait at the proposed worker count before public capacity sign-off. |
 | BQ-M04 | Missing production capability | Add sanitized diagnostics and define session-family retention, account recovery, and incident revocation and signing-key rotation before public deployment. |
-| BQ-M05 | Confirmed performance defect discovered in BQ-02 | Open-line selection can repeatedly scan purchase-order history. Size this against representative stores and seek a separate correction approval if needed for public capacity sign-off. |
+| BQ-M05 | Confirmed performance defect, resolved in BQ-02.1 | Scan eligible order headers once and probe each for the scoped listing item. The deep-history fixture met both performance targets with the same quantities and validation. Measure representative stores before public capacity sign-off. [Guarded plans](replenishment-policy.md#bq-021-open-order-selection) |
 
 See the [auth routes](../../backend/app/api/v1/auth.py),
 [session lifecycle](authentication.md#credentials-and-session-lifecycle), and

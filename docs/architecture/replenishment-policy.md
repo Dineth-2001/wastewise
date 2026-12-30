@@ -44,6 +44,8 @@ are outside these scenarios. [Waste projection metrics](waste-projection-metrics
 
 ### Outstanding-order query performance
 
+#### BQ-02 receipt validation
+
 The query materializes up to 257 eligible lines in UUID order. It correlates
 all five batch scope columns to each bounded line so PostgreSQL can probe the
 existing scoped order-item index. The previous query repeated the request-level
@@ -81,8 +83,8 @@ shared hits. Buffer hits count accesses to cached blocks.
 Adding 20,000 closed historical batches still gave a 15.2 ms median for
 candidate A. Adding 3,000 historical orders as well caused open-line selection
 alone to take 5.52 seconds in that fixture. The receipt side still used the
-scoped order-item index. The order-side bottleneck is tracked separately as
-[BQ-M05](backend-quality-backlog.md#medium-priority).
+scoped order-item index. BQ-02.1 addresses this order-side bottleneck
+separately as [BQ-M05](backend-quality-backlog.md#medium-priority).
 
 In a paired joint-cap HTTP run with a fixture forecast, original and selected
 queries produced identical recommendations and 6,545-byte responses after
@@ -92,6 +94,65 @@ policy and simulation across 49 runs. The outstanding-order calls took about
 24 ms for both. The rolled-back EXPLAIN fixture also contains a 6,000-header
 sales workload and has different transaction visibility. These local results
 do not establish service capacity or production throughput.
+
+#### BQ-02.1 open-order selection
+
+The old deep-history plans scanned 3,256 listing items. They then used only
+the organization and store prefix of `uq_purchase_orders_receipt_currency`
+for 3,256 order scans.
+It filtered status inside each scan, then checked order ID and supplier at
+the join. This repeatedly visited historical orders before reaching the
+257-line bound.
+
+The selected query scans eligible order headers within the organization and
+store, then probes for the requested listing through a lateral item lookup.
+It checks organization, store, order, supplier and listing. Each listing
+identifies one product, and the order-item unique key allows only one line
+per order and product. The lookup therefore returns at most one eligible
+line per header. The materialized cap-plus-one relation still sorts by line
+UUID and counts eligible lines even when their outstanding quantity is
+zero. Receipt lookup, integrity checks and aggregation still run after the
+limit under the original read-only snapshot.
+
+Guarded PostgreSQL 17.12 plans used the default planner and warm buffers.
+The joint-cap sample has five executions per shape. The same-fixture deep
+verification has three selected executions and one baseline execution.
+An independent deep reproduction measured a 6.39 s median over three
+baseline executions and a 9.53 ms median for the selected shape.
+
+| Fixture and query | Previous execution | Selected median | Previous shared hits | Selected shared hits |
+| --- | ---: | ---: | ---: | ---: |
+| Joint-cap, complete validation | 26.92 ms median | 8.43 ms | 18,133 | 4,634 |
+| Joint-cap, open lines only | 18.14 ms median | 2.02 ms | 14,769 | 1,270 |
+| Deep inventory and orders, complete validation | 6,981 ms sample | 5.57 ms | 19,900,218 | 8,535 |
+| Deep inventory and orders, open lines only | 7,075 ms sample | 3.08 ms | 19,898,810 | 7,127 |
+| Deeper mixed history, complete validation | 15,655 ms | 6.51 ms | 38,673,488 | 7,384 |
+
+The deep fixture added 20,000 closed batches and 3,000 historical orders
+for the target listing. The mixed fixture added 3,000 unrelated orders,
+including 1,000 eligible headers with no target listing item. All shapes
+returned the same 256 lines with
+`0.001` outstanding per line and zero invalid receipts. The deep plan for
+the selected query scanned order headers once and used one scoped item
+index probe per eligible header. Receipt aggregation retained
+`ix_inventory_batches_scope_order_item` and 640 batch hits for both
+versions in the same-fixture verification.
+All reported plans used cached blocks with zero shared reads and temporary
+I/O. Open-only and complete-query times are independent samples. The deeper
+mixed figures are medians from separate runs with the same fixture shape.
+
+Materializing eligible headers alone left a repeated listing-item scan.
+Materializing both sides reduced buffer access, but the mixed plan
+still compared the materialized rows in a nested loop. The item-first
+correlated variants could select wider order indexes in the mixed history.
+The selected shape met both targets using existing indexes. Work still
+grows with the number of eligible headers for the store, and the planner
+may visit ineligible header history in a single scan. Policy simulation
+still dominates the joint-cap HTTP fixture. Paired requests returned
+identical 6,545-byte responses apart from the reference timestamp. The
+original and selected requests took 1.18 s and 1.17 s respectively,
+including 29.7 ms and 10.5 ms in the outstanding-order calls. These local
+measurements do not establish production throughput.
 
 ## Supplier-aware order-now assessment
 
