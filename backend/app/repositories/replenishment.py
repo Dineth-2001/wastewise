@@ -20,7 +20,9 @@ from app.services.replenishment_policy import MAX_INCOMING_LINES, MAX_SUPPLIERS,
 
 def outstanding(db: Session, org: UUID, store: UUID, listing: UUID) -> list[RowMapping]:
     line, order, batch = PurchaseOrderItem, PurchaseOrder, InventoryBatch
-    open_lines = (
+    # The listing identifies one product, and an order has at most one line
+    # per product. Probe that line for each eligible header before applying the cap.
+    listing_item = (
         select(
             line.id,
             line.organization_id,
@@ -29,18 +31,22 @@ def outstanding(db: Session, org: UUID, store: UUID, listing: UUID) -> list[RowM
             line.purchase_order_id,
             line.supplier_id,
             line.ordered_quantity,
-            order.expected_delivery_date,
-            order.currency_code,
         )
-        .select_from(line)
-        .join(order, and_(LINE_SCOPE, line.supplier_id == order.supplier_id))
+        .where(LINE_SCOPE, line.supplier_id == order.supplier_id, line.store_product_id == listing)
+        .correlate(order)
+        .limit(1)
+        .lateral()
+    )
+    open_lines = (
+        select(*listing_item.c, order.expected_delivery_date, order.currency_code)
+        .select_from(order)
+        .join(listing_item, true())
         .where(
-            line.organization_id == org,
-            line.store_id == store,
-            line.store_product_id == listing,
+            order.organization_id == org,
+            order.store_id == store,
             order.status.in_(OUTSTANDING),
         )
-        .order_by(line.id)
+        .order_by(listing_item.c.id)
         .limit(MAX_INCOMING_LINES + 1)
         .cte("replenishment_open_lines")
         .prefix_with("MATERIALIZED", dialect="postgresql")

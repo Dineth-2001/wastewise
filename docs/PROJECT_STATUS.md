@@ -32,9 +32,10 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 | MVP-BE-04 — Discount Recommendations | Implemented. The seven-day expiry assessment returns a same-day listing markdown and financial comparisons. [Discount API](architecture/discount-recommendation-api.md) · [ADR-029](decisions/029-advisory-discount-recommendations.md) |
 | BQ-01 — Backend Quality Audit | Completed and reviewed. [Backend quality backlog](architecture/backend-quality-backlog.md) |
 | BQ-02 — Database and API Performance | Implemented scoped outstanding-order receipt validation using existing indexes. [Guarded plans](architecture/replenishment-policy.md#outstanding-order-query-performance) |
+| BQ-02.1 — Open-Order Selection Optimization | Implemented a scoped listing-item probe for each eligible order header. [Guarded plans](architecture/replenishment-policy.md#bq-021-open-order-selection) |
 
-**Next milestone** — BQ-03 Security and Production Hardening after BQ-02 review
-and approval. M5 ingestion and advanced forecasting are deferred until
+**Next milestone** — BQ-03.1 API Contract and Browser Authentication after
+BQ-02.1 review. M5 ingestion and advanced forecasting are deferred until
 after the platform MVP.
 
 ## 3. Current technology stack
@@ -305,6 +306,22 @@ and the auth OpenAPI mismatch is pending for BQ-03.
 [Replenishment measurements](architecture/replenishment-policy.md#outstanding-order-query-performance) ·
 [Quality backlog](architecture/backend-quality-backlog.md)
 
+**Executed for BQ-02.1.** All 454 backend tests passed, including 251 guarded
+PostgreSQL tests, and all 156 independent ML tests passed. Ruff, configured
+strict mypy, both uv lock checks, the fresh Linux image build, and the
+non-root, network-isolated smoke test passed. OpenAPI contains 83 operations
+across 65 paths. Both PostgreSQL 17.12 databases remain at Alembic `0007` with
+23 application tables and zero ORM metadata differences.
+
+BQ-M05 is resolved on the guarded deep-order fixture. The query starts from
+eligible order headers and probes the scoped listing item before the
+cap-plus-one limit. With the same deep fixture rows, a 6.98 s baseline
+sample dropped to a 5.57 ms median and shared hits fell from 19,900,218 to
+8,535. The receipt aggregation and API contract are unchanged. The paired
+joint-cap requests returned equivalent decisions and used 49 simulations.
+The auth response contract and browser transport are next for BQ-03.1,
+following review. [Guarded plans](architecture/replenishment-policy.md#bq-021-open-order-selection)
+
 ## 6. Important architectural constraints
 
 - Services own business transaction boundaries. Repositories issue queries and locks without committing. Keep HTTP concerns in routes and validation in schemas. [Backend architecture](architecture/backend-architecture.md)
@@ -325,14 +342,14 @@ and the auth OpenAPI mismatch is pending for BQ-03.
 - **Non-blocking development limitations** — The development database still uses the local superuser. The Starlette/httpx warning remains. Debugger locals, container environment inspection and server or proxy logs sit outside application diagnostic controls. [Development environment](architecture/development-environment.md)
 - **Forecasting limits** — Unknown days block inference. Stockouts and incomplete capture can censor recorded sales. A listing edit, including a price or threshold change, restarts the conservative history eligibility period. Synthetic data deliberately used weekly seasonality. Real-world accuracy and waste reduction remain unmeasured. Eight existing exploration typing errors remain outside the runtime type-check targets. [Synthetic evaluation](../ml/reports/mvp_forecast_evaluation.md)
 - **Projection limits** — Today's adjustment uses unverified transaction capture. The projection assumes no future stock changes or demand interventions. Beyond-horizon dated balances remain unresolved. Detail pages recompute on a live snapshot and the listing input cap is 5,000 positive batches. [Projection metrics](architecture/waste-projection-metrics.md)
-- **Replenishment order history** — The BQ-02 scoped batch lookup removes the repeat scan observed on the joint-cap fixture. Open-line selection can still dominate with deep historical orders. The policy simulation remains the largest timed component in the joint-cap HTTP fixture. [Replenishment measurements](architecture/replenishment-policy.md#outstanding-order-query-performance) · [Quality backlog](architecture/backend-quality-backlog.md)
+- **Replenishment order history** — BQ-02 and BQ-02.1 remove the repeated broad batch and order scans seen on the guarded fixtures. Open-line selection can still scale with eligible order headers and a single scoped order-history scan. Policy simulation remains the largest timed component in the joint-cap HTTP fixture. [Replenishment measurements](architecture/replenishment-policy.md#outstanding-order-query-performance) · [Quality backlog](architecture/backend-quality-backlog.md)
 - **Replenishment assumptions** — Expected delivery dates are unconfirmed, same-day arrivals are assumed available before remaining sales, and the product's default shelf life is an assumption for future receipts. Missing perishable shelf life can exclude incoming stock or block a new recommendation. Dated balances past day 13 remain unresolved. The strict waste guard can reject orders that trade additional expiry waste for improved service. Recommendations are advisory, and real-world savings and waste reduction remain unmeasured. [Replenishment policy](architecture/replenishment-policy.md)
 - **Discount assumptions** — The heuristic uses today's price and current stock over seven local dates. Incompatible batch currencies can block a markdown, estimated costs carry uncertainty, and dated stock beyond the assessment remains unresolved. The sales target is conditional and the model has no causal price-response estimate. [Discount policy](architecture/discount-policy.md)
 - **Timezone verification** — The Windows backend resolves representative IANA keys with the locked dependency. Guarded discount tests exercise New York's DST date boundaries, and the Linux smoke test resolved Asia/Colombo. [Catalogue API](architecture/catalogue-api.md#request-and-response-fields)
 
 ## 8. Next milestone
 
-1. BQ-03 — Security and Production Hardening, after BQ-02 review and approval.
+1. BQ-03 — Security and Production Hardening, starting with BQ-03.1 API Contract and Browser Authentication after BQ-02.1 review.
 2. BQ-04 — Backend release checkpoint.
 3. CI/CD and reproducible demo data.
 4. Frontend development.

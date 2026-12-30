@@ -59,7 +59,7 @@ def create_orders(
     count: int,
     *,
     split: bool = False,
-) -> None:
+) -> list[UUID]:
     orders, lines, receipts, batches = [], [], [], []
     for index in range(count):
         order_id, item_id, receipt_id = uuid4(), uuid4(), uuid4()
@@ -137,6 +137,7 @@ def create_orders(
     for rows in (orders, lines, receipts, batches):
         db.add_all(rows)
         db.flush()
+    return [line.id for line in lines]
 
 
 def comparison_query(tenant: Tenant, listing: UUID) -> Any:
@@ -166,6 +167,81 @@ def comparison_query(tenant: Tenant, listing: UUID) -> Any:
         .order_by(i.id)
         .limit(257)
     )
+
+
+def test_open_line_selection_preserves_uuid_order_and_counts_zero_outstanding(
+    receiving: Receiving, database_configuration: DatabaseTestSettings
+) -> None:
+    buying = receiving.purchasing
+    tenant = buying.tenant
+    product, listing = map(UUID, buying.product("OPEN-LINE-CAP", "kg"))
+    other_product, other_listing = map(UUID, buying.product("OTHER-OPEN-LINE", "kg"))
+    supplier = buying.supplier()
+    for product_id in (product, other_product):
+        buying.terms(
+            supplier, str(product_id), minimum_order_quantity="0.001", order_multiple="0.001"
+        )
+
+    supplier_id = UUID(supplier)
+    now = datetime.now(UTC)
+    historical = now - timedelta(days=180)
+    cap = policy.MAX_INCOMING_LINES
+    args = (tenant, product, listing, [supplier_id])
+    other_args = (tenant, other_product, other_listing, [supplier_id])
+    scope = (tenant.org_id, tenant.store_id, listing)
+    with Session(tenant.engine) as db:
+        verify_test_connection(db.connection(), database_configuration, Settings())
+        eligible = create_orders(db, *args, now, cap, split=True)
+        # This line is fulfilled, but its order remains partial because an
+        # unrelated listing on the same order still has outstanding quantity.
+        fulfilled = db.get_one(PurchaseOrderItem, eligible[0])
+        fulfilled.ordered_quantity = Decimal("0.002")
+        db.add(
+            PurchaseOrderItem(
+                organization_id=tenant.org_id,
+                store_id=tenant.store_id,
+                purchase_order_id=fulfilled.purchase_order_id,
+                supplier_id=supplier_id,
+                product_id=other_product,
+                store_product_id=other_listing,
+                ordered_quantity=Decimal("0.004"),
+                unit_cost=Decimal(1),
+                minimum_order_quantity_snapshot=Decimal("0.001"),
+                order_multiple_snapshot=Decimal("0.001"),
+                lead_time_days_snapshot=1,
+            )
+        )
+        (received,) = create_orders(db, *args, historical, 1, split=True)
+        received_line = db.get_one(PurchaseOrderItem, received)
+        received_line.ordered_quantity = Decimal("0.002")
+        db.get_one(PurchaseOrder, received_line.purchase_order_id).status = "received"
+        draft, cancelled = create_orders(db, *args, historical, 2)
+        draft_order = db.get_one(
+            PurchaseOrder, db.get_one(PurchaseOrderItem, draft).purchase_order_id
+        )
+        draft_order.status = "draft"
+        draft_order.ordered_at = None
+        cancelled_order = db.get_one(
+            PurchaseOrder, db.get_one(PurchaseOrderItem, cancelled).purchase_order_id
+        )
+        cancelled_order.status = "cancelled"
+        cancelled_order.cancelled_at = historical
+        create_orders(db, *other_args, historical, 3, split=True)
+        db.flush()
+
+        expected = dict.fromkeys(eligible, Decimal("0.001"))
+        expected[fulfilled.id] = Decimal("0.000")
+        assert [
+            (row.item_id, row.quantity, row.invalid_receipts)
+            for row in repo.outstanding(db, *scope)
+        ] == [(line_id, expected[line_id], 0) for line_id in sorted(expected)]
+
+        expected.update(dict.fromkeys(create_orders(db, *args, now, 2), Decimal("0.001")))
+        assert [
+            (row.item_id, row.quantity, row.invalid_receipts)
+            for row in repo.outstanding(db, *scope)
+        ] == [(line_id, expected[line_id], 0) for line_id in sorted(expected)[: cap + 1]]
+        db.rollback()
 
 
 def test_joint_cap_plans_and_request(
