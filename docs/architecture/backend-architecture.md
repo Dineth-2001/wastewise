@@ -152,6 +152,14 @@ additional-sales target. [Discount API](discount-recommendation-api.md) ·
 
 ## Errors, testing and authorization
 
+Legacy auth and the same-origin browser routes use the same services and
+PostgreSQL sessions. The browser route guard validates origin, headers,
+media and streamed size before auth work. The browser layer issues or
+clears the cookie after the service outcome. Business routes and the
+profile endpoint continue to use bearer authentication. The auth OpenAPI
+responses describe the sanitized error object and relevant headers.
+[Auth API](authentication-api.md) · [Browser transport ADR](../decisions/030-browser-authentication.md)
+
 Readiness returns a generic 503 when its query fails. The API sanitizes
 credentials, scope, validation and database errors. Recognized transient
 database errors return 503 and unexpected failures return 500. Catalogue services

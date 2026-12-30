@@ -33,9 +33,10 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 | BQ-01 — Backend Quality Audit | Completed and reviewed. [Backend quality backlog](architecture/backend-quality-backlog.md) |
 | BQ-02 — Database and API Performance | Implemented scoped outstanding-order receipt validation using existing indexes. [Guarded plans](architecture/replenishment-policy.md#outstanding-order-query-performance) |
 | BQ-02.1 — Open-Order Selection Optimization | Implemented a scoped listing-item probe for each eligible order header. [Guarded plans](architecture/replenishment-policy.md#bq-021-open-order-selection) |
+| BQ-03.1 — API Contract and Browser Authentication | Implemented auth OpenAPI corrections and same-origin browser session routes. React coordination and real-browser verification are pending. [Auth API](architecture/authentication-api.md) · [ADR-030](decisions/030-browser-authentication.md) |
 
-**Next milestone** — BQ-03.1 API Contract and Browser Authentication after
-BQ-02.1 review. M5 ingestion and advanced forecasting are deferred until
+**Next milestone** — BQ-03.2 Public-Edge Security after BQ-03.1 review.
+M5 ingestion and advanced forecasting are deferred until
 after the platform MVP.
 
 ## 3. Current technology stack
@@ -322,6 +323,20 @@ joint-cap requests returned equivalent decisions and used 49 simulations.
 The auth response contract and browser transport are next for BQ-03.1,
 following review. [Guarded plans](architecture/replenishment-policy.md#bq-021-open-order-selection)
 
+**Executed for BQ-03.1 Phase B.** All 533 backend tests passed, including 267
+guarded PostgreSQL tests, and all 156 independent ML tests passed. Ruff lint
+and formatting, configured strict mypy, and both uv lock checks passed. The
+Linux Docker build and non-root, read-only, network-isolated smoke checks
+passed. OpenAPI contains 87 operations across 69 paths with unique operation
+IDs. Both PostgreSQL 17.12 databases are at Alembic `0007` with 23 application
+tables and zero ORM metadata differences.
+
+BQ-M02 is resolved. BQ-H02 backend support covers cookie rotation, request
+guards, session binding, lock races, and failure recovery. React coordination
+and real-browser verification are pending. The existing Starlette/httpx
+warning and exploration typing exclusion remain. [Auth API](architecture/authentication-api.md) ·
+[Browser handover](architecture/authentication.md#browser-frontend-handover)
+
 ## 6. Important architectural constraints
 
 - Services own business transaction boundaries. Repositories issue queries and locks without committing. Keep HTTP concerns in routes and validation in schemas. [Backend architecture](architecture/backend-architecture.md)
@@ -337,7 +352,7 @@ following review. [Guarded plans](architecture/replenishment-policy.md#bq-021-op
 - **Sales boundaries** — A sale is limited to 50 listings and 200 allocations. The FEFO guarantee covers participating writers. Listing and actor contention can serialize work. External references do not independently deduplicate sales. Estimated batch costs can produce estimated profitability. Incompatible cost currencies leave profit and margin null. [Sales API](architecture/sales-api.md)
 - **Waste boundaries** — An operator report describes one batch and observed disposal. Reasons can leave the underlying cause unresolved. Distinct keys or actors can duplicate a disposal. Estimated costs produce estimated acquisition-cost impact. Reversals and historical imports require separate workflows. [Waste API](architecture/waste-api.md)
 - **Analytics boundaries** — Store inventory is a current snapshot. Historical transaction groups use current product labels and immutable financial snapshots. Bounded response sizes still allow aggregation work to grow with transactional volume. Local query plans do not establish production throughput. [Metric definitions](architecture/analytics-metrics.md) · [Operational analytics ADR](decisions/024-operational-analytics.md)
-- **Public deployment prerequisites** — HTTPS, browser cookie transport and CSRF protections, rate and request-size limits, compromised-password screening and Argon2 load testing, secure account recovery, audit logging, session retention cleanup, signing-key rotation and least-privilege database roles. The current bearer/JSON transport serves local development and API clients. [Deployment boundary](architecture/authentication.md#bootstrap-and-deployment-boundary)
+- **Public deployment prerequisites** — Trusted HTTPS termination, public-edge rate and request limits, compromised-password screening and Argon2 load testing, secure account recovery, audit logging, session retention cleanup, signing-key rotation and least-privilege database roles remain open. Browser login and refresh use the implemented cookie and CSRF controls. React coordination and real-browser verification remain pending. [Deployment boundary](architecture/authentication.md#bootstrap-and-deployment-boundary)
 - **Migration compatibility** — `/health/ready` verifies database connectivity only. Verify compatibility between the deployed application and the database migration revision before production deployment. [Backend architecture](architecture/backend-architecture.md#request-lifecycle-and-transaction-ownership)
 - **Non-blocking development limitations** — The development database still uses the local superuser. The Starlette/httpx warning remains. Debugger locals, container environment inspection and server or proxy logs sit outside application diagnostic controls. [Development environment](architecture/development-environment.md)
 - **Forecasting limits** — Unknown days block inference. Stockouts and incomplete capture can censor recorded sales. A listing edit, including a price or threshold change, restarts the conservative history eligibility period. Synthetic data deliberately used weekly seasonality. Real-world accuracy and waste reduction remain unmeasured. Eight existing exploration typing errors remain outside the runtime type-check targets. [Synthetic evaluation](../ml/reports/mvp_forecast_evaluation.md)
@@ -349,7 +364,7 @@ following review. [Guarded plans](architecture/replenishment-policy.md#bq-021-op
 
 ## 8. Next milestone
 
-1. BQ-03 — Security and Production Hardening, starting with BQ-03.1 API Contract and Browser Authentication after BQ-02.1 review.
+1. BQ-03.2 — Public-Edge Security after BQ-03.1 review, followed by BQ-03.3 Database and Operational Hardening.
 2. BQ-04 — Backend release checkpoint.
 3. CI/CD and reproducible demo data.
 4. Frontend development.
@@ -368,6 +383,7 @@ following review. [Guarded plans](architecture/replenishment-policy.md#bq-021-op
 | [Backend architecture](architecture/backend-architecture.md) | Layer responsibilities, session lifecycle and transaction ownership |
 | [Database schema](architecture/database-schema.md) | Implemented tables, constraints, indexes and relationships |
 | [Authentication and authorization](architecture/authentication.md) | Session lifecycle, API contract, role matrix and deployment requirements |
+| [Authentication API](architecture/authentication-api.md) | Legacy and browser contracts, error statuses, cookie and request guards |
 | [Catalogue API](architecture/catalogue-api.md) | Milestone 4.1 contracts, pagination, scoped writes and lifecycle rules |
 | [Procurement API](architecture/procurement-api.md) | Supplier and order contracts, pricing snapshots, and lifecycle rules |
 | [Inventory API](architecture/inventory-api.md) | Receiving, idempotency, batch history and expiry behavior |

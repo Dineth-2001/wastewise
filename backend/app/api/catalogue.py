@@ -5,23 +5,14 @@ import psycopg
 from fastapi import Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
-from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
 from app.api.auth_errors import safe_response
 from app.core.security import AuthError
+from app.schemas.auth import ErrorResponse as ErrorResponse
 from app.services.authorization import Forbidden, ScopeHidden
 from app.services.catalogue_access import CatalogueError
-
-
-class ErrorDetail(BaseModel):
-    code: str
-    message: str
-
-
-class ErrorResponse(BaseModel):
-    detail: ErrorDetail
 
 
 def unique_query(request: Request) -> None:

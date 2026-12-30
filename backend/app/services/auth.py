@@ -12,6 +12,14 @@ from app.repositories.auth import locate_token, lock_session, lock_user
 from app.schemas.auth import Tokens
 
 
+class IssuedTokens(Tokens):
+    session_id: UUID
+
+
+class BrowserSessionChanged(Exception):
+    """The presented refresh credential identifies a different session."""
+
+
 def live(user: User | None, record: AuthSession | None, now: datetime) -> bool:
     return bool(
         user
@@ -38,7 +46,9 @@ def authenticated(
     return row[0], row[1]
 
 
-def mint(db: Session, cfg: AuthSettings, record: AuthSession, now: datetime, tid: UUID) -> Tokens:
+def mint(
+    db: Session, cfg: AuthSettings, record: AuthSession, now: datetime, tid: UUID
+) -> IssuedTokens:
     raw = secrets.token_urlsafe(32)
     jwt_token, ttl = issue(cfg, record.user_id, record.id, now, record.expires_at)
     db.add(
@@ -50,15 +60,16 @@ def mint(db: Session, cfg: AuthSettings, record: AuthSession, now: datetime, tid
             expires_at=record.expires_at,
         )
     )
-    return Tokens(
+    return IssuedTokens(
         access_token=jwt_token,
         refresh_token=raw,
         expires_in=ttl,
         session_expires_at=record.expires_at,
+        session_id=record.id,
     )
 
 
-def login(db: Session, cfg: AuthSettings, email: str, password: str) -> Tokens:
+def login(db: Session, cfg: AuthSettings, email: str, password: str) -> IssuedTokens:
     candidate = db.execute(
         select(User.id, User.password_hash).where(User.email == email.strip().lower())
     ).one_or_none()
@@ -105,7 +116,7 @@ def revoke(db: Session, record: AuthSession, now: datetime, reason: str) -> None
     )
 
 
-def rotate(db: Session, cfg: AuthSettings, raw: str) -> Tokens:
+def lock_refresh(db: Session, raw: str) -> tuple[User, AuthSession, RefreshToken]:
     found = locate_token(db, digest(raw))
     if not found:
         raise AuthError
@@ -113,8 +124,19 @@ def rotate(db: Session, cfg: AuthSettings, raw: str) -> Tokens:
     user = lock_user(db, uid)
     record = lock_session(db, sid)
     token = db.get(RefreshToken, tid, with_for_update=True, populate_existing=True)
+    if user is None or record is None or record.user_id != user.id or token is None:
+        raise AuthError
+    if token.session_id != record.id:
+        raise AuthError
+    return user, record, token
+
+
+def rotate(
+    db: Session, cfg: AuthSettings, raw: str, *, expected_session_id: UUID | None = None
+) -> IssuedTokens:
+    user, record, token = lock_refresh(db, raw)
     now = datetime.now(UTC)
-    if record is None or token is None or not live(user, record, now) or token.session_id != sid:
+    if not live(user, record, now):
         raise AuthError
     if token.used_at is not None:
         revoke(db, record, now, "refresh_reuse")
@@ -122,6 +144,8 @@ def rotate(db: Session, cfg: AuthSettings, raw: str) -> Tokens:
         raise AuthError
     if token.revoked_at is not None or token.expires_at <= now:
         raise AuthError
+    if expected_session_id is not None and record.id != expected_session_id:
+        raise BrowserSessionChanged
     successor = uuid4()
     token.used_at = now
     token.replaced_by_id = successor
@@ -132,13 +156,57 @@ def rotate(db: Session, cfg: AuthSettings, raw: str) -> Tokens:
     return result
 
 
-def logout(db: Session, cfg: AuthSettings, bearer: str, *, all_sessions: bool) -> None:
+def logout_browser(db: Session, raw: str | None, expected_session_id: UUID | None) -> None:
+    if raw is None:
+        return
+    try:
+        _, record, token = lock_refresh(db, raw)
+    except AuthError:
+        return
+    if expected_session_id is not None and record.id != expected_session_id:
+        raise BrowserSessionChanged
+    now = datetime.now(UTC)
+    if record.revoked_at is not None or now >= min(record.expires_at, token.expires_at):
+        return
+    # Consumed credentials can close their own family, even for a disabled account.
+    revoke(db, record, now, "logout")
+    db.commit()
+
+
+def logout(
+    db: Session,
+    cfg: AuthSettings,
+    bearer: str,
+    *,
+    all_sessions: bool,
+    browser_binding: tuple[str, UUID] | None = None,
+) -> None:
     uid, sid = decode(cfg, bearer)
     user = lock_user(db, uid)
     record = lock_session(db, sid)
+    if record is None or not live(user, record, datetime.now(UTC)):
+        raise AuthError
+    if browser_binding is not None:
+        raw, expected_session_id = browser_binding
+        found = locate_token(db, digest(raw))
+        if found is None:
+            raise AuthError
+        if found[:2] != (uid, sid) or expected_session_id != sid:
+            raise BrowserSessionChanged
+        # The user and current session locks serialize credential changes. Read
+        # the token without locking it before acquiring any other session locks.
+        token = db.get(RefreshToken, found[2], populate_existing=True)
+        if (
+            token is None
+            or token.session_id != sid
+            or token.used_at is not None
+            or token.revoked_at is not None
+            or token.expires_at <= datetime.now(UTC)
+        ):
+            raise AuthError
     now = datetime.now(UTC)
     decode(cfg, bearer)
-    if record is None or not live(user, record, now):
+    if not live(user, record, now):
         raise AuthError
     records = (
         list(
@@ -157,6 +225,11 @@ def logout(db: Session, cfg: AuthSettings, bearer: str, *, all_sessions: bool) -
         if all_sessions
         else [record]
     )
+    if browser_binding is not None:
+        now = datetime.now(UTC)
+        decode(cfg, bearer)
+        if not live(user, record, now) or token is None or token.expires_at <= now:
+            raise AuthError
     for item in records:
         revoke(db, item, now, "logout_all" if all_sessions else "logout")
     db.commit()

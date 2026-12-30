@@ -30,6 +30,7 @@ contemporaneous decision record.
 | [ADR-027](027-expiry-waste-projection.md) | Simulate listing expiry waste using current batches and forecasts | Accepted |
 | [ADR-028](028-advisory-replenishment.md) | Evaluate bounded supplier-aware replenishment on demand | Accepted |
 | [ADR-029](029-advisory-discount-recommendations.md) | Recommend expiry-aware listing markdowns on demand | Accepted |
+| [ADR-030](030-browser-authentication.md) | Use browser refresh cookies with bearer access | Accepted for backend |
 
 Rationale in the ADRs is reconstructed from the project plan and implementation
 where earlier records did not capture the discussion. Reserved identifiers remain

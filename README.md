@@ -27,6 +27,7 @@ and evaluates a listing-wide markdown through the end of today.
 | [Backend architecture](docs/architecture/backend-architecture.md) | Layer dependencies, session lifecycle and transaction ownership |
 | [Database schema](docs/architecture/database-schema.md) | Authoritative implemented tables, constraints and indexes |
 | [Authentication](docs/architecture/authentication.md) | API contract, permission matrix, bootstrap and production requirements |
+| [Authentication API](docs/architecture/authentication-api.md) | JSON and browser routes, errors, cookies and request guards |
 | [Catalogue API](docs/architecture/catalogue-api.md) | Management endpoints, validation, pagination, lifecycle and scoped transactions |
 | [Procurement API](docs/architecture/procurement-api.md) | Supplier, purchasing term, and store purchase-order contracts |
 | [Inventory API](docs/architecture/inventory-api.md) | Receiving, idempotency, batch and movement history |
@@ -425,4 +426,4 @@ After applying migrations, a local operator can bootstrap an **empty installatio
 uv run --locked python -m scripts.bootstrap_admin --organization "Example Market" --business-type supermarket --currency USD --name "Initial Administrator" --email admin@example.test
 ```
 
-Enter and confirm the password at the hidden prompt. In local Swagger at `/docs`, call `POST /api/v1/auth/login` and use the returned access token in **Authorize**. Refresh one request at a time. See the [authentication architecture](docs/architecture/authentication.md) for all five endpoints and the role matrix.
+Enter and confirm the password at the hidden prompt. In local Swagger at `/docs`, call `POST /api/v1/auth/login` and use the returned access token in **Authorize**. Refresh one request at a time. Browser cookie authentication is disabled by default. See the [browser development setup](docs/architecture/development-environment.md#browser-authentication-development) for the future React integration and the [authentication API](docs/architecture/authentication-api.md) for both transports.

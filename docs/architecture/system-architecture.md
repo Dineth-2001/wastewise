@@ -8,7 +8,8 @@ recommendations, and discount recommendations.
 
 ## Implemented system
 
-FastAPI exposes unversioned liveness and database readiness endpoints, five authentication routes,
+FastAPI exposes unversioned liveness and database readiness endpoints, five legacy
+authentication routes, four explicitly enabled browser authentication operations,
 and organization, catalogue, procurement, inventory, sales, waste, analytics,
 forecasting, expiry projection, and recommendation routes. PostgreSQL holds twenty-three
 application tables at revision `0007`. Requests and business modules share one backend process boundary, and
@@ -90,7 +91,8 @@ flowchart LR
 | Implemented MVP waste projection | On-demand listing expiry scenarios over current batches and recorded-sales forecasts |
 | Implemented MVP replenishment | Single-listing order-now recommendations with supplier, stock and expiry constraints |
 | Implemented MVP discounts | Same-day advisory listing markdowns with expiry-risk and financial scenarios |
-| Next milestone | Backend quality, performance and hardening |
+| Browser authentication backend | Same-origin cookie refresh with in-memory bearer access for the future React client. Browser coordination and real-browser tests remain pending. [Transport contract](authentication-api.md) |
+| Next milestone | BQ-03.2 Public-Edge Security, followed by BQ-03.3 database and operational hardening |
 | Research after MVP | Authorized M5 ingestion and EDA, point-in-time dataset preparation, advanced forecasting, inventory simulation and policy evaluation |
 | Conditional proposals | Redis and Celery for scheduling when required, MLflow and artifact storage for model lifecycle, and AWS hosting. The roadmap mentions EC2/S3 as candidates and RDS as optional. |
 

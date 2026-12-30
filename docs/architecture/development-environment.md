@@ -36,6 +36,29 @@ credentials are independent of later edits to those initialization values.
 Keep real credentials in the ignored environment file or process environment.
 Store placeholder values in `.env.example`. The API requires a separate random `JWT_SECRET` at startup. Configure it using the [README instructions](../../README.md#authentication-setup). Signing settings live in `AuthSettings`; database-only migrations and provisioning do not load that key. The settings type masks database URLs in representations, and application and tooling output should omit credentials.
 
+## Browser authentication development
+
+Browser mode defaults to `disabled`. The browser routes remain in OpenAPI
+and return 404 in this mode. `BROWSER_AUTH_MODE=https` requires an exact
+canonical HTTPS `BROWSER_AUTH_ORIGIN` and an HTTPS ASGI request scheme.
+The origin consists of scheme, host and port, with default ports omitted.
+Paths, query strings, fragments, wildcard hosts and credentials are rejected.
+The application checks the ASGI scheme. The deployment must terminate TLS,
+strip client-supplied forwarding headers, and trust only the configured
+proxy hop. BQ-03.2 covers that deployment configuration.
+
+For local HTTP, explicitly set `ENVIRONMENT=development`,
+`BROWSER_AUTH_MODE=loopback`, and an exact loopback origin, such as
+`BROWSER_AUTH_ORIGIN=http://localhost:5173`. Keep both servers bound to loopback.
+When the React app exists, configure its Vite development proxy to send
+relative `/api` requests to the local FastAPI listener without rewriting the
+browser Origin. Pick one browser hostname consistently. The backend can
+run natively on Windows or in WSL with its own uv environment. The browser
+still sees one origin. Loopback mode uses a separate development cookie and
+rejects non-loopback origins and non-development environments. Use local
+HTTPS to verify production cookie behavior. No credentialed CORS setup is
+required. [Browser API](authentication-api.md#browser-operations)
+
 ## Test database and migrations
 
 The provisioning script creates or reuses `wastewise_test` and its restricted

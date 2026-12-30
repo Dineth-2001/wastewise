@@ -1,3 +1,5 @@
+from typing import Any
+
 import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -7,8 +9,23 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError, TimeoutError
 
 from app.core.security import AuthError
 from app.db.diagnostics import DatabaseDiagnosticError
+from app.schemas.auth import ErrorResponse
 from app.services.authorization import Forbidden, ScopeHidden
 from app.services.catalogue_access import CatalogueError
+
+NO_STORE = {"Cache-Control": {"schema": {"type": "string", "const": "no-store"}}}
+BEARER_CHALLENGE = {"WWW-Authenticate": {"schema": {"type": "string", "const": "Bearer"}}}
+COOKIE_RESPONSE = {"Set-Cookie": {"schema": {"type": "string"}}}
+
+
+def auth_responses(*statuses: int, challenge: bool = False) -> dict[int | str, dict[str, Any]]:
+    return {
+        status: {
+            "model": ErrorResponse,
+            "headers": NO_STORE | (BEARER_CHALLENGE if status == 401 and challenge else {}),
+        }
+        for status in (*statuses, 500, 503)
+    }
 
 
 def safe_response(status: int, code: str, message: str, *, challenge: bool = False) -> JSONResponse:

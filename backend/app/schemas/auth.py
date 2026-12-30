@@ -3,6 +3,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
 
 class Login(BaseModel):
@@ -23,12 +24,50 @@ class Refresh(BaseModel):
     refresh_token: SecretStr = Field(min_length=43, max_length=43)
 
 
-class Tokens(BaseModel):
+class Access(BaseModel):
     access_token: str
-    refresh_token: str
     token_type: Literal["bearer"] = "bearer"
     expires_in: int
     session_expires_at: datetime
+
+
+class Tokens(Access):
+    refresh_token: str
+
+
+class BrowserAccess(Access):
+    session_id: UUID
+
+
+class BrowserRefresh(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_session_id: UUID | SkipJsonSchema[None] = Field(default_factory=lambda: None)
+
+    @field_validator("expected_session_id")
+    @classmethod
+    def omit_instead_of_null(cls, value: UUID | None) -> UUID:
+        if value is None:
+            raise ValueError("Omit expected_session_id when the session is unknown")
+        return value
+
+
+class BrowserLogout(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_session_id: UUID | None
+
+
+class BrowserLogoutAll(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_session_id: UUID
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+
+
+class ErrorResponse(BaseModel):
+    detail: ErrorDetail
 
 
 class OrgGrant(BaseModel):

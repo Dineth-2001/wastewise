@@ -92,13 +92,16 @@ def test_api_lifecycle(
         tokens = pair.json()
         bearer = {"Authorization": "Bearer " + tokens["access_token"]}
         me = client.get(base + "me", headers=bearer)
+        assert me.headers["cache-control"] == "no-store"
         assert me.json() == dict(
             id=str(uid), email=email, full_name="Synthetic", organizations=[], stores=[]
         )
         for route in ["logout", "logout-all"]:
             extra = client.post(base + "login", json=dict(email=email, password=pw)).json()
             header = {"Authorization": "Bearer " + extra["access_token"]}
-            assert client.post(base + route, headers=header).status_code == 204
+            logged_out = client.post(base + route, headers=header)
+            assert logged_out.status_code == 204
+            assert logged_out.headers["cache-control"] == "no-store"
             assert client.get(base + "me", headers=header).status_code == 401
         tokens = client.post(base + "login", json=dict(email=email, password=pw)).json()
         bearer = {"Authorization": "Bearer " + tokens["access_token"]}
@@ -187,7 +190,7 @@ def test_refresh_waits_for_logout_or_expiry(
     )
     with Session(migrated) as db:
         pair = auth.login(db, cfg, email, pw)
-    sid = decode(cfg, pair.access_token)[1]
+    sid = pair.session_id
     with Session(migrated) as db:
         deadline = db.get_one(AuthSession, sid).expires_at
     entered = Event()
@@ -201,15 +204,20 @@ def test_refresh_waits_for_logout_or_expiry(
         with Session(migrated) as db:
             auth.rotate(db, cfg, pair.refresh_token)
 
+    clock = deadline - timedelta(microseconds=1)
     with ThreadPoolExecutor(1) as pool, Session(migrated) as blocker:
         original(blocker, uid)
-        with patch("app.services.auth.lock_user", side_effect=waiting_lock):
+        with (
+            patch("app.services.auth.lock_user", side_effect=waiting_lock),
+            patch("app.services.auth.datetime", wraps=datetime) as checked_clock,
+        ):
+            if action == "elapse":
+                checked_clock.now.side_effect = lambda _: clock
             future = pool.submit(refresh)
             assert entered.wait(10)
             if action == "elapse":
-                from time import sleep
-
-                sleep(max(0, (deadline - datetime.now(UTC)).total_seconds()) + 0.1)
+                # Advance across the expiry boundary while the user lock is held.
+                clock = deadline
                 blocker.commit()
             elif action == "logout":
                 auth.logout(blocker, cfg, pair.access_token, all_sessions=False)
