@@ -30,9 +30,11 @@ WasteWise AI helps supermarkets and grocery stores reduce food waste and operati
 | MVP-BE-02 — Forecast-based waste projection | One scoped listing expiry scenario with daily and batch outcomes and acquisition-cost exposure. [Projection API](architecture/waste-projection-api.md) |
 | MVP-BE-03 — Replenishment Recommendations | Completed and approved. One advisory order-now decision for a listing, with scheduled outstanding receipts, supplier constraints and strict expiry checks. [Replenishment API](architecture/replenishment-api.md) · [Policy and metrics](architecture/replenishment-policy.md) · [ADR-028](decisions/028-advisory-replenishment.md) |
 | MVP-BE-04 — Discount Recommendations | Implemented. The seven-day expiry assessment returns a same-day listing markdown and financial comparisons. [Discount API](architecture/discount-recommendation-api.md) · [ADR-029](decisions/029-advisory-discount-recommendations.md) |
+| BQ-01 — Backend Quality Audit | Completed and reviewed. [Backend quality backlog](architecture/backend-quality-backlog.md) |
+| BQ-02 — Database and API Performance | Implemented scoped outstanding-order receipt validation using existing indexes. [Guarded plans](architecture/replenishment-policy.md#outstanding-order-query-performance) |
 
-**Next milestone** — Backend Quality, Performance and Hardening after
-MVP-BE-04 review. M5 ingestion and advanced forecasting are deferred until
+**Next milestone** — BQ-03 Security and Production Hardening after BQ-02 review
+and approval. M5 ingestion and advanced forecasting are deferred until
 after the platform MVP.
 
 ## 3. Current technology stack
@@ -284,6 +286,25 @@ recorded 24,065 shared buffer hits. These plans had no physical reads or
 temporary I/O. The existing seven-date forecast query completed in 3.1 ms
 on its separate guarded fixture with 2,400 older listing observations.
 
+**Executed for BQ-02.** All 453 backend tests passed, including 250 guarded
+PostgreSQL tests. All 156 independent ML tests passed. Ruff, configured strict
+mypy and both offline uv lock checks passed. The existing Starlette/httpx
+warning and exploration typing exclusion remain. OpenAPI still contains
+83 operations across 65 paths. PostgreSQL 17.12 reports revision `0007`,
+23 registered application tables and zero metadata differences on development
+and guarded test databases. The rebuilt Linux image passed a non-root,
+read-only, network-isolated smoke test.
+
+BQ-M01 is resolved for the comparable joint-cap fixture. Five warm plans
+reduced median validated query time from 425.0 ms to 15.3 ms and shared
+buffer hits from 1,370,763 to 16,404. Exact outstanding quantities and
+fail-closed receipt behavior are preserved, with no schema, index, dependency
+or API contract change. The paired HTTP fixture retained the same decision
+and 49 simulations. Deep order history remains a separate bottleneck
+and the auth OpenAPI mismatch is pending for BQ-03.
+[Replenishment measurements](architecture/replenishment-policy.md#outstanding-order-query-performance) ·
+[Quality backlog](architecture/backend-quality-backlog.md)
+
 ## 6. Important architectural constraints
 
 - Services own business transaction boundaries. Repositories issue queries and locks without committing. Keep HTTP concerns in routes and validation in schemas. [Backend architecture](architecture/backend-architecture.md)
@@ -304,19 +325,20 @@ on its separate guarded fixture with 2,400 older listing observations.
 - **Non-blocking development limitations** — The development database still uses the local superuser. The Starlette/httpx warning remains. Debugger locals, container environment inspection and server or proxy logs sit outside application diagnostic controls. [Development environment](architecture/development-environment.md)
 - **Forecasting limits** — Unknown days block inference. Stockouts and incomplete capture can censor recorded sales. A listing edit, including a price or threshold change, restarts the conservative history eligibility period. Synthetic data deliberately used weekly seasonality. Real-world accuracy and waste reduction remain unmeasured. Eight existing exploration typing errors remain outside the runtime type-check targets. [Synthetic evaluation](../ml/reports/mvp_forecast_evaluation.md)
 - **Projection limits** — Today's adjustment uses unverified transaction capture. The projection assumes no future stock changes or demand interventions. Beyond-horizon dated balances remain unresolved. Detail pages recompute on a live snapshot and the listing input cap is 5,000 positive batches. [Projection metrics](architecture/waste-projection-metrics.md)
-- **Replenishment receipt validation** — Query optimization is deferred. The guarded fixture with 256 open lines and 128 split receipts measured 323 ms and 1,369,478 shared buffer hits for receipt validation. Future optimization must preserve scoped receipt integrity and provenance checks, exact aggregation of immutable received batch quantities without split-receipt fanout, and rejection of inconsistent relationships or negative outstanding balances. [Replenishment policy](architecture/replenishment-policy.md) · [Procurement API](architecture/procurement-api.md)
+- **Replenishment order history** — The BQ-02 scoped batch lookup removes the repeat scan observed on the joint-cap fixture. Open-line selection can still dominate with deep historical orders. The policy simulation remains the largest timed component in the joint-cap HTTP fixture. [Replenishment measurements](architecture/replenishment-policy.md#outstanding-order-query-performance) · [Quality backlog](architecture/backend-quality-backlog.md)
 - **Replenishment assumptions** — Expected delivery dates are unconfirmed, same-day arrivals are assumed available before remaining sales, and the product's default shelf life is an assumption for future receipts. Missing perishable shelf life can exclude incoming stock or block a new recommendation. Dated balances past day 13 remain unresolved. The strict waste guard can reject orders that trade additional expiry waste for improved service. Recommendations are advisory, and real-world savings and waste reduction remain unmeasured. [Replenishment policy](architecture/replenishment-policy.md)
 - **Discount assumptions** — The heuristic uses today's price and current stock over seven local dates. Incompatible batch currencies can block a markdown, estimated costs carry uncertainty, and dated stock beyond the assessment remains unresolved. The sales target is conditional and the model has no causal price-response estimate. [Discount policy](architecture/discount-policy.md)
 - **Timezone verification** — The Windows backend resolves representative IANA keys with the locked dependency. Guarded discount tests exercise New York's DST date boundaries, and the Linux smoke test resolved Asia/Colombo. [Catalogue API](architecture/catalogue-api.md#request-and-response-fields)
 
 ## 8. Next milestone
 
-1. Backend quality, performance and hardening.
-2. CI/CD and reproducible demo data.
-3. Frontend development.
-4. End-to-end testing.
-5. Deployment and portfolio documentation.
-6. Advanced ML and optimization, including authorized M5 acquisition, EDA,
+1. BQ-03 — Security and Production Hardening, after BQ-02 review and approval.
+2. BQ-04 — Backend release checkpoint.
+3. CI/CD and reproducible demo data.
+4. Frontend development.
+5. End-to-end testing.
+6. Deployment and portfolio documentation.
+7. Advanced ML and optimization, including authorized M5 acquisition, EDA,
    and point-in-time dataset preparation from milestones 7.2.2 and 7.2.3.
 [Updated project plan](architecture/WasteWise_AI_Project_Plan_Updated.md)
 
@@ -337,6 +359,7 @@ on its separate guarded fixture with 2,400 older listing observations.
 | [Analytics API](architecture/analytics-api.md) and [metric definitions](architecture/analytics-metrics.md) | Store and organization reports, periods, snapshot guarantees and metric interpretation |
 | [Dataset foundation](architecture/dataset-foundation.md) and [ML setup](../ml/README.md) | Dataset contracts, provenance, local publication, reproducible fixture and integration boundaries |
 | [Replenishment API](architecture/replenishment-api.md) and [policy and metrics](architecture/replenishment-policy.md) | Advisory order-now decisions, receipt assumptions, resource limits and examples |
+| [Backend quality backlog](architecture/backend-quality-backlog.md) | Audit findings, performance follow-ups and release gates |
 | [Discount API](architecture/discount-recommendation-api.md) and [policy and metrics](architecture/discount-policy.md) | Advisory listing markdowns, expiry risk, price floor, and financial comparisons |
 | [Development environment](architecture/development-environment.md) and [README](../README.md) | Database safety, local setup and verification commands |
 | [ADR index](decisions/README.md) | Accepted decisions and reserved identifiers |

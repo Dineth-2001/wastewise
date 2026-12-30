@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from threading import Event
@@ -8,7 +9,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import Response
-from sqlalchemy import func, select, text, update
+from sqlalchemy import event, func, select, text, update
+from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -32,6 +34,7 @@ from tests.integration.test_forecasts import age_listing, backdate, body
 from tests.integration.test_inventory import Receiving, batch, group
 from tests.integration.test_inventory import receiving as receiving
 from tests.integration.test_inventory_operations import opening
+from tests.integration.test_procurement import Purchasing
 from tests.integration.test_procurement import purchasing as purchasing
 from tests.integration.test_sales import item, seed, sell
 from tests.integration.test_sales import selling as selling
@@ -147,6 +150,160 @@ def test_real_forecast_and_retired_split_receipts(selling: Receiving) -> None:
     assert selected["outcomes"]["coverage_unfulfilled"] == "0.000"
     assert "same_day_arrival_before_remaining_sales_assumed" in selected["warnings"]
     assert observe_counts(tenant) == before
+
+
+def test_outstanding_totals_across_orders_deliveries_and_scopes(selling: Receiving) -> None:
+    buying = selling.purchasing
+    tenant = buying.tenant
+    product, listing = buying.product("REPL-DECIMAL", "kg")
+    other_product, other_listing = buying.product("REPL-OTHER-ITEM", "kg")
+    supplier = buying.supplier()
+    terms = {"minimum_order_quantity": "0.001", "order_multiple": "0.001"}
+    buying.terms(supplier, product, **terms)
+    buying.terms(supplier, other_product, **terms)
+
+    multiple = buying.order(supplier)
+    multi_line = buying.line(multiple, listing, "2.345")
+    other_line = buying.line(multiple, other_listing, "3.000")
+    single = buying.order(supplier)
+    single_line = buying.line(single, listing, "1.000")
+    empty = buying.order(supplier)
+    empty_line = buying.line(empty, listing, "0.900")
+    for order in (multiple, single, empty):
+        assert tenant.request("POST", f"{order}/submit").status_code == 200
+    for order, key, groups in (
+        (
+            multiple,
+            "first",
+            [
+                group(multi_line, batch("0.125", "A"), batch("0.250", "B")),
+                group(other_line, batch("0.500", "Other")),
+            ],
+        ),
+        (multiple, "second", [group(multi_line, batch("0.400", "C"))]),
+        (single, "single", [group(single_line, batch("0.333", "D"))]),
+    ):
+        response = selling.receive(order, key, {"items": groups})
+        assert response.status_code == 201, response.text
+    consumed = sell(selling, "depleted", item(listing, "1.108"))
+    assert consumed.status_code == 201
+    assert len(consumed.json()["items"][0]["allocations"]) == 4
+    seed(selling, opening("unrelated opening stock"), listing=listing)
+
+    other_store = replace(tenant, store_id=tenant.other_store_id)
+    store_buyer = Purchasing(other_store)
+    store_listing = other_store.listing(product)
+    store_order = store_buyer.order(supplier)
+    store_line = store_buyer.line(store_order, store_listing)
+    assert other_store.request("POST", f"{store_order}/submit").status_code == 200
+
+    other_org = replace(
+        tenant,
+        org_id=tenant.other_org_id,
+        category_id=tenant.other_category_id,
+        tokens=tenant.tokens | {"admin": tenant.tokens["other_admin"]},
+    )
+    other_buyer = Purchasing(other_org)
+    store_id = other_buyer.created(
+        "POST", f"{other_org.path}/stores", {"name": "Other store", "code": "OS", "timezone": "UTC"}
+    )
+    other_org.store_id = UUID(store_id)
+    org_product, org_listing = other_buyer.product("REPL-DECIMAL", "kg")
+    org_supplier = other_buyer.supplier()
+    other_buyer.terms(org_supplier, org_product)
+    org_order = other_buyer.order(org_supplier)
+    org_line = other_buyer.line(org_order, org_listing)
+    assert other_org.request("POST", f"{org_order}/submit").status_code == 200
+
+    before = observe_counts(tenant)
+    with Session(tenant.engine) as db:
+        db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+        rows = repo.outstanding(db, tenant.org_id, tenant.store_id, UUID(listing))
+        assert {str(row.item_id): (row.quantity, row.invalid_receipts) for row in rows} == {
+            multi_line: (Decimal("1.570"), 0),
+            single_line: (Decimal("0.667"), 0),
+            empty_line: (Decimal("0.900"), 0),
+        }
+        assert len(rows) == 3 and all(isinstance(row.quantity, Decimal) for row in rows)
+        for scope_org, scope_store, scope_listing, expected in (
+            (tenant.org_id, tenant.store_id, other_listing, other_line),
+            (tenant.org_id, tenant.other_store_id, store_listing, store_line),
+            (tenant.other_org_id, other_org.store_id, org_listing, org_line),
+        ):
+            (scoped,) = repo.outstanding(db, scope_org, scope_store, UUID(scope_listing))
+            assert str(scoped.item_id) == expected
+        assert repo.outstanding(db, tenant.org_id, tenant.other_store_id, UUID(listing)) == []
+        assert repo.outstanding(db, tenant.other_org_id, other_org.store_id, UUID(listing)) == []
+    assert observe_counts(tenant) == before
+
+
+def test_outstanding_detects_invalid_receipts_without_bypassing_constraints(
+    receiving: Receiving,
+) -> None:
+    tenant = receiving.purchasing.tenant
+    order, (line,), _ = receiving.ordered()
+    response = receiving.receive(order, "provenance", {"items": [group(line, batch("1"))]})
+    assert response.status_code == 201
+    with Session(tenant.engine) as db:
+        db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+        listing, receipt = db.execute(
+            select(InventoryBatch.store_product_id, InventoryBatch.receipt_id).where(
+                InventoryBatch.purchase_order_item_id == UUID(line)
+            )
+        ).one()
+        args = (db, tenant.org_id, tenant.store_id, listing)
+        (valid,) = repo.outstanding(*args)
+        assert valid.quantity == Decimal("3.000") and valid.invalid_receipts == 0
+
+        # Shadow only the receipt read in this statement. Real FKs prohibit these
+        # states, including inconsistent supplier and currency. No stored row changes.
+        def shadow_receipt(
+            _conn: Connection,
+            _cursor: Any,
+            statement: str,
+            parameters: dict[str, Any],
+            _context: Any,
+            _executemany: bool,
+        ) -> tuple[str, dict[str, Any]]:
+            assert statement.startswith("WITH replenishment_open_lines AS")
+            projection = ", ".join(
+                f"CASE WHEN id = %(fixture_receipt)s THEN {faults[name]} ELSE {name} END AS {name}"
+                if name == column
+                else name
+                for name in faults
+            )
+            return (
+                f"WITH inventory_receipts AS (SELECT {projection} FROM public.inventory_receipts), "
+                + statement.removeprefix("WITH "),
+                parameters | {"fixture_receipt": receipt},
+            )
+
+        faults = {
+            "id": "NULL::uuid",
+            "organization_id": "gen_random_uuid()",
+            "store_id": "gen_random_uuid()",
+            "source_type": "'opening_stock'",
+            "purchase_order_id": "gen_random_uuid()",
+            "supplier_id": "gen_random_uuid()",
+            "currency_code": "'EUR'",
+        }
+        connection = db.connection()
+        event.listen(connection, "before_cursor_execute", shadow_receipt, retval=True)
+        try:
+            for column in faults:
+                (invalid,) = repo.outstanding(*args)
+                assert invalid.quantity == Decimal("3.000") and invalid.invalid_receipts == 1, (
+                    column
+                )
+                with pytest.raises(ValueError, match="Inconsistent purchase order receipts"):
+                    replenishment.incoming_supply(
+                        *args,
+                        datetime.now(LOCAL).date(),
+                        policy.InventoryPolicy("each", Decimal(0), Decimal(0), None, True, 20),
+                    )
+        finally:
+            event.remove(connection, "before_cursor_execute", shadow_receipt)
+        assert repo.outstanding(*args) == [valid]
 
 
 def test_permissions_inactive_scope_and_query(
