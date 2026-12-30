@@ -70,9 +70,12 @@ def outstanding(db: Session, org: UUID, store: UUID, listing: UUID) -> list[RowM
         )
         .select_from(batch)
         .where(
-            batch.organization_id == org,
-            batch.store_id == store,
-            batch.store_product_id == listing,
+            # Correlate the whole scoped key to the bounded line. Repeating the
+            # request constants here led PostgreSQL to rescan the listing's batch
+            # index for each line instead of probing the scoped order-item index.
+            batch.organization_id == c.organization_id,
+            batch.store_id == c.store_id,
+            batch.store_product_id == c.store_product_id,
             batch.purchase_order_id == c.purchase_order_id,
             batch.purchase_order_item_id == c.id,
         )

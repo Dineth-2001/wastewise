@@ -534,7 +534,10 @@ See [project status](../PROJECT_STATUS.md) for the current verification baseline
 | MVP-BE-02. Forecast-based Waste Projection | Implemented. Deterministic batch-level FEFO projection with daily results and acquisition-cost exposure. [API contract](waste-projection-api.md) |
 | MVP-BE-03. Replenishment Recommendations | Completed and approved. One listing decision using forecast demand, scheduled outstanding receipts, and ordering constraints. [API contract](replenishment-api.md) · [Policy and metrics](replenishment-policy.md) |
 | MVP-BE-04. Discount Recommendations | Implemented. One listing-wide advisory markdown using seven-day expiry risk, a historical price floor, and bounded financial comparisons. [API contract](discount-recommendation-api.md) |
-| Backend quality, performance and hardening | Next. Measure operational paths and address documented backend debt before delivery work. |
+| BQ-01. Backend quality audit | Completed. Verified the backend baseline and recorded findings in the [quality backlog](backend-quality-backlog.md). |
+| BQ-02. Database and API performance | Scoped batch lookup for outstanding-order receipt validation. See [guarded measurements](replenishment-policy.md#outstanding-order-query-performance). |
+| BQ-03. Security and Production Hardening | Next, after BQ-02 review. Align the auth OpenAPI contract and prioritize browser and public deployment safeguards. |
+| BQ-04. Backend release checkpoint | Planned. Verify the release image, runtime privileges, migration compatibility and recovery. |
 
 After backend hardening, complete CI/CD and reproducible demo data, then
 frontend development, end-to-end testing, and deployment and portfolio

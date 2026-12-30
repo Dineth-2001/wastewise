@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import and_, func, select, update
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -237,7 +238,7 @@ def test_joint_cap_plans_and_request(
             (key, amount) for key, amount in db.execute(per_line)
         ]
         assert len(outstanding) == 256 and all(
-            row.quantity == Decimal(".001") for row in outstanding
+            row.quantity == Decimal(".001") and row.invalid_receipts == 0 for row in outstanding
         )
         explain(connection, "stock 5000", lambda: inventory_repo.inventory_details(db, stock))
         explain(
@@ -264,8 +265,16 @@ def test_joint_cap_plans_and_request(
     monkeypatch.setattr(forecasts, "forecast", mock_forecast(quantity=Decimal(6)))
     assess = policy.assess
     baseline = run_simulation
+    outstanding_query = repo.outstanding
     measurements: list[tuple[float, int]] = []
     baseline_durations: list[float] = []
+    query_durations: list[float] = []
+
+    def timed_outstanding(db: Session, org: UUID, store: UUID, listing: UUID) -> list[RowMapping]:
+        before = perf_counter()
+        result = outstanding_query(db, org, store, listing)
+        query_durations.append(perf_counter() - before)
+        return result
 
     def timed_assessment(*args: Any) -> policy.Assessment:
         before = perf_counter()
@@ -281,6 +290,7 @@ def test_joint_cap_plans_and_request(
 
     monkeypatch.setattr(policy, "assess", timed_assessment)
     monkeypatch.setattr(service, "run", timed_baseline)
+    monkeypatch.setattr(repo, "outstanding", timed_outstanding)
     before = perf_counter()
     response = get(tenant, listing)
     duration = perf_counter() - before
@@ -303,8 +313,10 @@ def test_joint_cap_plans_and_request(
     assert body(traced)["decision"] == result["decision"]
     print(
         f"joint cap: simulations={measurements[0][1]} latency={duration:.3f}s "
+        f"outstanding={query_durations[0]:.3f}s "
         f"policy={measurements[0][0] + baseline_durations[0]:.3f}s "
         f"bytes={len(response.content)} traced_latency={traced_time:.3f}s "
+        f"traced_outstanding={query_durations[1]:.3f}s "
         f"traced_policy={measurements[1][0] + baseline_durations[1]:.3f}s traced_peak={peak}"
     )
     extra = uuid4()

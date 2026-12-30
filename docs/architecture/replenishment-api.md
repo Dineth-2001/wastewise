@@ -50,7 +50,8 @@ needs supply. Overflow returns `inventory_scope_too_large`,
 with the exact current stock summary. The service evaluates at most three
 positive quantities per eligible supplier.
 
-[Policy and metrics](replenishment-policy.md)
+[Policy and metrics](replenishment-policy.md) ·
+[Outstanding-order reconciliation and performance](replenishment-policy.md#outstanding-order-query-performance)
 
 ## Complete response examples
 
